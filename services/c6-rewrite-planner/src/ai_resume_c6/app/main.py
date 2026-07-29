@@ -48,14 +48,16 @@ def _plan(payload: PlanRequest) -> dict:
         # Provide only the text map to the LLM to save tokens
         text_map = {k: v["text"] for k, v in valid_spans.items()}
         
+        if not any(g.get("classification") in ["Missing", "Weak"] for g in payload.skill_gap):
+            return {"rewrite_plan_json": {"schema_version": "1.0.0", "plan_id": str(uuid4()), "analysis_id": payload.analysis_id, "changes": []}}
+
         prompt = f"""
         You are an expert resume writer. Given a skill gap analysis and a resume's valid sections, 
         propose rewrites to incorporate missing skills IF AND ONLY IF the existing entry context implies the skill.
         
         CRITICAL INSTRUCTIONS:
         1. ONLY add skills that are explicitly listed in the Skill Gap below with classification "Missing" or "Weak".
-        2. If the Skill Gap is empty, or there are no Missing/Weak skills, you MUST output an empty changes array: {{"changes": []}}. Do NOT invent your own skills.
-        3. Your proposed_change must be the exact final rewritten text, with the missing skill integrated naturally into the sentence structure. Do NOT append lists like "Skills: X".
+        2. Your proposed_change must be the exact final rewritten text, with the missing skill integrated naturally into the sentence structure. Do NOT append lists like "Skills: X".
         
         Skill Gap: {json.dumps(payload.skill_gap)}
         
