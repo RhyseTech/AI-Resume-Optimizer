@@ -601,7 +601,8 @@
             `${SERVICES.jd}/api/v1/jds/parse`, 'POST',
             { jd_id: jdId, raw_text: jdRaw }
           );
-          STATE.jdJson = jdParsed.jd_json || { jd_id: jdId, schema_version:'1.0.0', title:'', required_skills:[], preferred_skills:[], experience_years:null, education:null, responsibilities:[] };
+          const jdRes = await waitForJob(SERVICES.jd, jdParsed.job_id);
+          STATE.jdJson = jdRes.jd_json || { jd_id: jdId, schema_version:'1.0.0', title:'', required_skills:[], preferred_skills:[], experience_years:null, education:null, responsibilities:[] };
           const matchQ = await apiFetch(
             `${SERVICES.match}/api/v1/analyses/${STATE.analysisId}/jd-match`,
             'POST', { resume_json: STATE.resumeJson, jd_json: STATE.jdJson }
