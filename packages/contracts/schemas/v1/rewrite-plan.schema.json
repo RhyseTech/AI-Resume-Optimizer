@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ai-resume-optimizer.local/rewrite-plan/1.0.0",
+  "title": "AI Resume Optimizer rewrite_plan_json v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "plan_id", "analysis_id", "changes"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "plan_id": {"type": "string", "format": "uuid"},
+    "analysis_id": {"type": "string", "format": "uuid"},
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target_field", "proposed_change", "justification", "source_evidence_ref", "constraint_flags"],
+        "properties": {
+          "target_field": {"type": "string"},
+          "proposed_change": {"type": "string"},
+          "justification": {"type": "string"},
+          "source_evidence_ref": {"type": "string", "minLength": 1},
+          "constraint_flags": {"type": "array", "items": {"enum": ["do_not_add", "do_not_amplify", "preserve_exact", "require_evidence", "no_metric_invention"]}, "uniqueItems": true}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.ai-resume-optimizer.local/resume/1.0.0",
+  "title": "AI Resume Optimizer resume_json v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "resume_id", "sections", "skills_inventory", "contact_info", "parse_confidence"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "resume_id": {"type": "string", "format": "uuid"},
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "entries"],
+        "properties": {
+          "type": {"enum": ["experience", "education", "skills", "projects", "summary", "certifications"]},
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["entry_id", "text", "source_span"],
+              "properties": {
+                "entry_id": {"type": "string"},
+                "text": {"type": "string"},
+                "title": {"type": "string"},
+                "organization": {"type": "string"},
+                "start_date": {"type": "string"},
+                "end_date": {"type": "string"},
+                "bullets": {"type": "array", "items": {"type": "string"}},
+                "source_span": {"$ref": "#/$defs/source_span"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "skills_inventory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "source_section", "source_span"],
+        "properties": {
+          "name": {"type": "string"},
+          "source_section": {"type": "string"},
+          "source_span": {"$ref": "#/$defs/source_span"}
+        }
+      }
+    },
+    "contact_info": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "full_name": {"type": "string"},
+        "email": {"type": "string", "format": "email"},
+        "phone": {"type": "string"},
+        "location": {"type": "string"},
+        "links": {"type": "array", "items": {"type": "string", "format": "uri"}}
+      }
+    },
+    "parse_confidence": {"type": "number", "minimum": 0, "maximum": 1}
+  },
+  "$defs": {
+    "source_span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["span_id", "start", "end", "text"],
+      "properties": {
+        "span_id": {"type": "string"},
+        "start": {"type": "integer", "minimum": 0},
+        "end": {"type": "integer", "minimum": 0},
+        "text": {"type": "string"}
+      }
+    }
+  }
+}

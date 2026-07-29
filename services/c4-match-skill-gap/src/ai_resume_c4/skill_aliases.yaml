@@ -1,0 +1,98 @@
+# Skill alias ontology for C4 Match & Skill Gap analyser
+# Each entry: canonical skill name -> list of aliases (all lowercase)
+# This is loaded once at module start by c4/app/main.py
+
+aliases:
+  # Cloud Platforms
+  "amazon web services": ["aws", "aws cloud", "amazon aws"]
+  "google cloud platform": ["gcp", "google cloud", "gcp cloud"]
+  "microsoft azure": ["azure", "ms azure", "azure cloud"]
+
+  # Data / Big Data
+  "apache spark": ["spark", "pyspark", "spark streaming", "apache spark streaming"]
+  "apache kafka": ["kafka", "confluent kafka"]
+  "apache hadoop": ["hadoop", "hdfs", "mapreduce", "hive", "pig"]
+  "apache airflow": ["airflow", "workflow orchestration"]
+  "apache flink": ["flink"]
+  "dbt": ["dbt core", "data build tool"]
+  "elasticsearch": ["elastic", "elk stack", "opensearch"]
+
+  # Databases
+  "postgresql": ["postgres", "pg", "psql"]
+  "mysql": ["my sql", "mariadb"]
+  "microsoft sql server": ["mssql", "sql server", "t-sql", "tsql"]
+  "mongodb": ["mongo", "mongo db"]
+  "redis": ["redis cache", "redis db"]
+  "snowflake": ["snowflake dw", "snowflake data warehouse"]
+  "bigquery": ["google bigquery", "bq"]
+  "dynamodb": ["amazon dynamodb", "aws dynamodb"]
+  "oracle database": ["oracle db", "oracle", "pl/sql", "plsql"]
+  "cassandra": ["apache cassandra"]
+  "clickhouse": ["click house"]
+
+  # Languages
+  "python": ["python3", "python 3", "py"]
+  "javascript": ["js", "ecmascript", "es6", "es2015", "vanilla js"]
+  "typescript": ["ts"]
+  "java": ["core java", "java se", "java ee"]
+  "c#": ["csharp", "c sharp", ".net c#"]
+  "c++": ["cpp", "c plus plus"]
+  "golang": ["go", "go lang"]
+  "rust": ["rust lang"]
+  "scala": ["scala lang"]
+  "kotlin": ["kotlin jvm"]
+  "swift": ["swift lang", "swift ios"]
+  "r": ["r language", "r programming", "rstats"]
+
+  # ML / AI
+  "machine learning": ["ml", "machine-learning"]
+  "deep learning": ["dl", "deep-learning", "neural networks"]
+  "natural language processing": ["nlp", "natural-language-processing"]
+  "computer vision": ["cv", "image recognition", "object detection"]
+  "tensorflow": ["tf", "tensorflow 2", "tf2"]
+  "pytorch": ["torch", "pyTorch"]
+  "scikit-learn": ["sklearn", "scikit learn"]
+  "hugging face": ["huggingface", "transformers", "hf transformers"]
+  "openai": ["open ai", "chatgpt api", "gpt api"]
+  "langchain": ["lang chain", "langchain ai"]
+
+  # DevOps / Infrastructure
+  "docker": ["containerization", "docker container", "docker hub"]
+  "kubernetes": ["k8s", "kube", "container orchestration"]
+  "terraform": ["tf infra", "infrastructure as code", "iac"]
+  "ansible": ["ansible automation"]
+  "jenkins": ["jenkins ci", "jenkins pipeline"]
+  "github actions": ["gh actions", "github ci"]
+  "gitlab ci": ["gitlab cicd", "gitlab pipeline"]
+  "helm": ["helm charts", "helm kubernetes"]
+  "nginx": ["nginx server", "nginx proxy"]
+  "linux": ["unix", "bash", "shell scripting", "bash scripting"]
+
+  # Web Frameworks
+  "react": ["reactjs", "react.js", "react native"]
+  "angular": ["angularjs", "angular 2+"]
+  "vue": ["vuejs", "vue.js", "vue 3"]
+  "next.js": ["nextjs", "next js"]
+  "fastapi": ["fast api"]
+  "django": ["django rest framework", "drf"]
+  "flask": ["flask api", "flask python"]
+  "node.js": ["nodejs", "node js", "express.js", "express"]
+  "spring boot": ["spring", "spring framework", "spring mvc"]
+
+  # Data Science / Analytics
+  "pandas": ["pandas df", "pd"]
+  "numpy": ["np", "numerical python"]
+  "matplotlib": ["plt", "pyplot"]
+  "tableau": ["tableau desktop", "tableau server"]
+  "power bi": ["powerbi", "power business intelligence", "ms power bi"]
+  "excel": ["microsoft excel", "ms excel", "spreadsheets"]
+
+  # Security
+  "oauth": ["oauth2", "oauth 2.0", "openid connect", "oidc"]
+  "jwt": ["json web token", "json web tokens"]
+  "ssl/tls": ["ssl", "tls", "https", "certificates"]
+
+  # Project Management / Methodologies
+  "agile": ["scrum", "kanban", "agile methodology"]
+  "jira": ["jira software", "atlassian jira"]
+  "git": ["github", "gitlab", "bitbucket", "version control"]

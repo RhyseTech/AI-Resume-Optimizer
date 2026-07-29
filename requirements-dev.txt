@@ -1,0 +1,14 @@
+-r packages/contracts/requirements.txt
+-r services/c11-platform/requirements.txt
+-r services/c9-auth/requirements.txt
+-r services/c1-resume-parser/requirements.txt
+-r services/c2-jd-parser/requirements.txt
+-r services/c3-ats-check/requirements.txt
+-r services/c4-match-skill-gap/requirements.txt
+-r services/c5-truth-constraints/requirements.txt
+-r services/c6-rewrite-planner/requirements.txt
+-r services/c8-scoring-reports/requirements.txt
+-r services/c7-resume-rewriter/requirements.txt
+pytest>=8.0,<9.0
+httpx>=0.27,<1.0
+ruff>=0.6,<1.0

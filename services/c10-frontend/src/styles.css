@@ -1,0 +1,9 @@
+:root { font-family: Inter, system-ui, sans-serif; color: #eef2ff; background: #171923; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 70% 10%, #312e81, #171923 45%); }
+main { max-width: 960px; margin: auto; padding: 72px 24px; }
+header { max-width: 680px; } .eyebrow { color: #a5b4fc; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+h1 { font-size: clamp(2.5rem, 7vw, 5rem); line-height: .98; margin: 18px 0; } p { color: #a5adc4; font-size: 1.1rem; }
+section { margin-top: 52px; border: 1px solid #3f4662; border-radius: 20px; padding: 28px; background: #202338cc; box-shadow: 0 20px 60px #0003; }
+button { border: 0; border-radius: 999px; padding: 13px 20px; background: #8b5cf6; color: white; font-weight: 700; cursor: pointer; } .job { margin-left: 20px; color: #a5adc4; }
+.dashboard { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; } .dashboard div { min-width: 150px; } .label { display: block; color: #a5adc4; } strong { display: block; font-size: 2rem; margin-top: 8px; }
+.evidence { background: #0f766e; } .evidenceText { flex-basis: 100%; margin: 0; }

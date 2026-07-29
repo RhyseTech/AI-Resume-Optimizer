@@ -1,0 +1,2 @@
+jsonschema>=4.23,<5.0
+pydantic>=2.8,<3.0

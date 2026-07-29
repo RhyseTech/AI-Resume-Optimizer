@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+testpaths = ["packages/contracts/tests", "services"]
+pythonpath = ["packages/contracts/src", "services/c11-platform/src", "services/c9-auth/src"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

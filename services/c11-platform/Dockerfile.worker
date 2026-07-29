@@ -1,0 +1,51 @@
+FROM python:3.12-slim
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tesseract-ocr libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY packages/contracts /app/packages/contracts
+RUN pip install --no-cache-dir -e /app/packages/contracts
+
+COPY services/c11-platform /app/services/c11-platform
+RUN pip install --no-cache-dir -e /app/services/c11-platform
+
+# Install all service packages so worker can import any task function
+COPY services/c1-resume-parser/requirements.txt /tmp/c1.txt
+COPY services/c2-jd-parser/requirements.txt /tmp/c2.txt
+COPY services/c3-ats-check/requirements.txt /tmp/c3.txt
+COPY services/c4-match-skill-gap/requirements.txt /tmp/c4.txt
+COPY services/c5-truth-constraints/requirements.txt /tmp/c5.txt
+COPY services/c6-rewrite-planner/requirements.txt /tmp/c6.txt
+COPY services/c7-resume-rewriter/requirements.txt /tmp/c7.txt
+COPY services/c8-scoring-reports/requirements.txt /tmp/c8.txt
+
+RUN pip install --no-cache-dir \
+    -r /tmp/c1.txt -r /tmp/c2.txt -r /tmp/c3.txt -r /tmp/c4.txt \
+    -r /tmp/c5.txt -r /tmp/c6.txt -r /tmp/c7.txt -r /tmp/c8.txt
+
+COPY services/c1-resume-parser /app/services/c1-resume-parser
+COPY services/c2-jd-parser /app/services/c2-jd-parser
+COPY services/c3-ats-check /app/services/c3-ats-check
+COPY services/c4-match-skill-gap /app/services/c4-match-skill-gap
+COPY services/c5-truth-constraints /app/services/c5-truth-constraints
+COPY services/c6-rewrite-planner /app/services/c6-rewrite-planner
+COPY services/c7-resume-rewriter /app/services/c7-resume-rewriter
+COPY services/c8-scoring-reports /app/services/c8-scoring-reports
+
+RUN pip install --no-cache-dir \
+    -e /app/services/c1-resume-parser \
+    -e /app/services/c2-jd-parser \
+    -e /app/services/c3-ats-check \
+    -e /app/services/c4-match-skill-gap \
+    -e /app/services/c5-truth-constraints \
+    -e /app/services/c6-rewrite-planner \
+    -e /app/services/c7-resume-rewriter \
+    -e /app/services/c8-scoring-reports
+
+# Pre-download sentence-transformers model
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')" || true
+
+WORKDIR /app/services/c11-platform
+CMD ["celery", "-A", "ai_resume_c11.queue:celery_app", "worker", "--loglevel=info", "--concurrency=4", "-Q", "celery"]

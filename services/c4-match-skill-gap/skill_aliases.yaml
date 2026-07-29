@@ -1,0 +1,38 @@
+aliases:
+  Spark:
+    - Apache Spark
+    - PySpark
+    - Spark Streaming
+  Python:
+    - Python 3
+    - Python3
+    - Py
+  React:
+    - ReactJS
+    - React.js
+    - React Native
+  Node.js:
+    - Node
+    - NodeJS
+    - Node.js
+  AWS:
+    - Amazon Web Services
+    - Amazon Web Service
+  GCP:
+    - Google Cloud Platform
+    - Google Cloud
+  Machine Learning:
+    - ML
+    - Deep Learning
+    - DL
+  Kubernetes:
+    - K8s
+    - k8s
+  PostgreSQL:
+    - Postgres
+    - Postgres DB
+  SQL:
+    - Structured Query Language
+    - MySQL
+    - PostgreSQL
+    - MSSQL
