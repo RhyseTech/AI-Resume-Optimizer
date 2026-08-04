@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import re
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from ai_resume_contracts import validate_resume
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
@@ -12,10 +13,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from ai_resume_c11.job_backend import enqueue, get_job as get_celery_job
 from ai_resume_c11.jwt_auth import UserClaims, require_auth
-from ai_resume_c11.storage import magic_byte_check, object_storage, validate_upload
+from ai_resume_c11.storage import magic_byte_check, object_storage
 from ai_resume_c11.config import settings
 
-app = FastAPI(title="AI Resume Optimizer C1 Resume Parser", version="0.1.0")
+app = FastAPI(title="AI Resume Optimizer C1 Resume Parser", version="0.2.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.get_cors_origins_list(),
@@ -23,17 +24,92 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ---------------------------------------------------------------------------
+# Fallback Regex Patterns & Hints
+# ---------------------------------------------------------------------------
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+PHONE_RE = re.compile(r"(?:(?:\+\d{1,3}[\s-]?)?(?:\(?\d{2,4}\)?[\s-]?)?\d{3,4}[\s-]?\d{4})")
+URL_RE = re.compile(r"https?://[^\s)>\]}]+|www\.[^\s)>\]}]+", re.I)
+LINKEDIN_RE = re.compile(r"https?://(?:[\w-]+\.)?linkedin\.com/[^\s)>\]}]+", re.I)
+GITHUB_RE = re.compile(r"https?://(?:[\w-]+\.)?github\.com/[^\s)>\]}]+", re.I)
+
+_SECTION_PATTERNS = {
+    "experience": re.compile(r"^(work\s+experience|experience|employment|professional\s+experience|career)", re.I),
+    "education": re.compile(r"^(education|academic|qualifications|degrees?)", re.I),
+    "skills": re.compile(r"^(skills?|technical\s+skills?|core\s+competencies|competencies|technologies)", re.I),
+    "summary": re.compile(r"^(summary|profile|objective|about\s+me|professional\s+summary)", re.I),
+    "projects": re.compile(r"^(projects?|key\s+projects?|portfolio)", re.I),
+    "certifications": re.compile(r"^(certifications?|licenses?|credentials)", re.I),
+}
+
+SKILL_HINTS = {
+    "python", "java", "javascript", "typescript", "sql", "html", "css", "react", "node", "django",
+    "flask", "fastapi", "aws", "azure", "gcp", "docker", "kubernetes", "spark", "pandas", "numpy",
+    "machine learning", "deep learning", "nlp", "spacy", "tensorflow", "pytorch", "git", "linux"
+}
+
+def _dedupe_keep_order(items: list[str]) -> list[str]:
+    seen = set()
+    out = []
+    for item in items:
+        v = item.strip()
+        if v and v.lower() not in seen:
+            seen.add(v.lower())
+            out.append(v)
+    return out
 
 # ---------------------------------------------------------------------------
-# Text extraction helpers
+# Fallback Extraction Logic (Used if LLM is offline)
 # ---------------------------------------------------------------------------
+def _extract_entities_rule_based(raw_text: str) -> dict:
+    emails = _dedupe_keep_order(EMAIL_RE.findall(raw_text))
+    phones = _dedupe_keep_order(PHONE_RE.findall(raw_text))
+    urls = _dedupe_keep_order(URL_RE.findall(raw_text))
+    linkedin = _dedupe_keep_order(LINKEDIN_RE.findall(raw_text))
+    github = _dedupe_keep_order(GITHUB_RE.findall(raw_text))
 
+    return {
+        "email": emails[0] if emails else None,
+        "phone": phones[0] if phones else None,
+        "social_profiles": {
+            "linkedin": linkedin[0] if linkedin else None,
+            "github": github[0] if github else None,
+            "urls": urls,
+        },
+    }
+
+def _extract_entities_nlp(raw_text: str) -> dict:
+    try:
+        import spacy  # type: ignore[import]
+        try:
+            nlp = spacy.load("en_core_web_sm")
+        except Exception:
+            nlp = spacy.blank("en")
+        doc = nlp(raw_text)
+
+        persons = [ent.text for ent in getattr(doc, "ents", []) if ent.label_ == "PERSON"]
+        locs = [ent.text for ent in getattr(doc, "ents", []) if ent.label_ in {"GPE", "LOC"}]
+
+        lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+        name = persons[0] if persons else (lines[0] if lines else None)
+        return {"name": name, "location": locs[0] if locs else None}
+    except Exception:  # noqa: BLE001
+        lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+        return {"name": lines[0] if lines else None, "location": None}
+
+def _extract_skills(text: str) -> list[str]:
+    found = []
+    lower = text.lower()
+    for skill in sorted(SKILL_HINTS, key=len, reverse=True):
+        if skill in lower:
+            found.append(skill)
+    return _dedupe_keep_order(found)
+
+
+# ---------------------------------------------------------------------------
+# Text extraction helpers (PDF / DOCX)
+# ---------------------------------------------------------------------------
 def _extract_pdf(content: bytes) -> tuple[str, dict]:
-    """
-    Extract text from PDF using pdfplumber with multi-column awareness.
-    Returns (raw_text, layout_flags).
-    layout_flags keys: multi_column, tables, images, headers_footers, non_standard_fonts
-    """
     import pdfplumber  # type: ignore[import]
 
     raw_text_parts: list[str] = []
@@ -47,15 +123,11 @@ def _extract_pdf(content: bytes) -> tuple[str, dict]:
 
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         for page in pdf.pages:
-            # Detect tables
             if page.find_tables():
                 layout["tables"] = True
-
-            # Detect images
             if page.images:
                 layout["images"] = True
 
-            # Detect multi-column by inspecting word bounding boxes
             words = page.extract_words()
             if words:
                 xs = [w["x0"] for w in words]
@@ -65,14 +137,12 @@ def _extract_pdf(content: bytes) -> tuple[str, dict]:
                 if left_words > 5 and right_words > 5:
                     layout["multi_column"] = True
 
-            # Multi-column extraction: sort words by (top, x0) to linearise columns
             if layout["multi_column"] and words:
                 sorted_words = sorted(words, key=lambda w: (round(w["top"] / 10), w["x0"]))
                 page_text = " ".join(w["text"] for w in sorted_words)
             else:
                 page_text = page.extract_text() or ""
 
-            # Detect non-standard fonts
             chars = page.chars
             if chars:
                 fonts = {c.get("fontname", "") for c in chars}
@@ -84,7 +154,6 @@ def _extract_pdf(content: bytes) -> tuple[str, dict]:
 
     raw_text = "\n".join(raw_text_parts).strip()
 
-    # OCR fallback if extraction yields < 50 usable chars
     if len(raw_text.replace(" ", "").replace("\n", "")) < 50:
         try:
             from PIL import Image  # type: ignore[import]
@@ -96,13 +165,12 @@ def _extract_pdf(content: bytes) -> tuple[str, dict]:
                     ocr_parts.append(pytesseract.image_to_string(img))
             raw_text = "\n".join(ocr_parts).strip()
         except Exception:  # noqa: BLE001
-            pass  # OCR not available — keep what we have
+            pass
 
     return raw_text, layout
 
 
 def _extract_docx(content: bytes) -> tuple[str, dict]:
-    """Extract text from DOCX, return (raw_text, layout_flags)."""
     from docx import Document  # type: ignore[import]
 
     doc = Document(io.BytesIO(content))
@@ -142,149 +210,167 @@ def _extract_text(filename: str, content: bytes) -> tuple[str, dict]:
 
 
 # ---------------------------------------------------------------------------
-# Section detection
+# Section detection (Hybrid: LLM + Regex Fallback)
 # ---------------------------------------------------------------------------
+def _detect_sections_fallback(raw_text: str) -> tuple[list[dict], float]:
+    lines = raw_text.splitlines()
+    sections: list[dict] = []
+    current_type = "summary"
+    current_lines: list[str] = []
+    span_counter = 0
 
-_SECTION_PATTERNS = {
-    "experience": re.compile(
-        r"^(work\s+experience|experience|employment|professional\s+experience|career)", re.I
-    ),
-    "education": re.compile(r"^(education|academic|qualifications|degrees?)", re.I),
-    "skills": re.compile(
-        r"^(skills?|technical\s+skills?|core\s+competencies|competencies|technologies)", re.I
-    ),
-    "summary": re.compile(
-        r"^(summary|profile|objective|about\s+me|professional\s+summary)", re.I
-    ),
-    "projects": re.compile(r"^(projects?|key\s+projects?|portfolio)", re.I),
-    "certifications": re.compile(r"^(certifications?|licenses?|credentials)", re.I),
-}
+    def _flush(stype: str, content_lines: list[str], counter: int):
+        text = "\n".join(content_lines).strip()
+        if not text:
+            return None, counter
+        entry_id = f"{stype}-{counter}"
+        span_id = f"span-{counter}"
+        entry = {
+            "entry_id": entry_id,
+            "text": text,
+            "source_span": {
+                "span_id": span_id,
+                "start": 0,
+                "end": len(text),
+                "text": text,
+            },
+        }
+        return {"type": stype, "entries": [entry]}, counter + 1
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        detected = None
+        for stype, pattern in _SECTION_PATTERNS.items():
+            if pattern.match(stripped):
+                detected = stype
+                break
+        if detected:
+            section, span_counter = _flush(current_type, current_lines, span_counter)
+            if section:
+                sections.append(section)
+            current_type = detected
+            current_lines = []
+        else:
+            current_lines.append(line)
+
+    section, span_counter = _flush(current_type, current_lines, span_counter)
+    if section:
+        sections.append(section)
+
+    if not sections:
+        sections.append({
+            "type": "summary",
+            "entries": [{
+                "entry_id": "summary-0",
+                "text": raw_text[:500],
+                "source_span": {"span_id": "span-0", "start": 0, "end": len(raw_text), "text": raw_text[:500]},
+            }],
+        })
+        
+    extraction_ok = bool(raw_text)
+    section_types = {s["type"] for s in sections}
+    section_coverage = len(section_types & {"experience", "education", "skills"}) / 3
+    confidence = round((0.6 if extraction_ok else 0.1) + 0.3 * section_coverage, 3)
+    return sections, confidence
 
 
-def _detect_sections(raw_text: str) -> tuple[list[dict], float]:
+def _detect_sections(raw_text: str) -> tuple[list[dict], float, dict | None, list[dict] | None]:
     """
-    Parse raw text into structured sections using Groq LLM.
-    Returns (sections, parse_confidence).
+    Parse raw text into structured sections using LLM.
+    Returns (sections, parse_confidence, contact_info, skills_inventory).
+    If LLM fails or is disabled, returns None for contact_info/skills to trigger fallback.
     """
     import os
     import json
-    from groq import Groq
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        extra = getattr(settings, "model_extra", None) or {}
-        api_key = extra.get("groq_api_key")
     
-    # Fallback to naive logic if no API key is provided or it's the placeholder
+    api_key = os.environ.get("GROQ_API_KEY") or getattr(settings, "model_extra", {}).get("groq_api_key", None)
+    
     if not api_key or api_key == "your-groq-api-key-here":
-        # Fallback naive logic (original implementation)
-        lines = raw_text.splitlines()
-        sections: list[dict] = []
-        current_type = "summary"
-        current_lines: list[str] = []
-        span_counter = 0
+        sections, conf = _detect_sections_fallback(raw_text)
+        return sections, conf, None, None
 
-        def _flush(stype: str, content_lines: list[str], counter: int):
-            text = "\n".join(content_lines).strip()
-            if not text:
-                return None, counter
-            entry_id = f"{stype}-{counter}"
-            span_id = f"span-{counter}"
-            entry = {
-                "entry_id": entry_id,
-                "text": text,
-                "source_span": {
-                    "span_id": span_id,
-                    "start": 0,
-                    "end": len(text),
-                    "text": text,
-                },
-            }
-            return {"type": stype, "entries": [entry]}, counter + 1
-
-        for line in lines:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            detected = None
-            for stype, pattern in _SECTION_PATTERNS.items():
-                if pattern.match(stripped):
-                    detected = stype
-                    break
-            if detected:
-                section, span_counter = _flush(current_type, current_lines, span_counter)
-                if section:
-                    sections.append(section)
-                current_type = detected
-                current_lines = []
-            else:
-                current_lines.append(line)
-
-        section, span_counter = _flush(current_type, current_lines, span_counter)
-        if section:
-            sections.append(section)
-
-        if not sections:
-            sections.append({
-                "type": "summary",
-                "entries": [{
-                    "entry_id": "summary-0",
-                    "text": raw_text[:500],
-                    "source_span": {"span_id": "span-0", "start": 0, "end": len(raw_text), "text": raw_text[:500]},
-                }],
-            })
-            
-        extraction_ok = bool(raw_text)
-        section_types = {s["type"] for s in sections}
-        section_coverage = len(section_types & {"experience", "education", "skills"}) / 3
-        confidence = round((0.6 if extraction_ok else 0.1) + 0.3 * section_coverage, 3)
-        return sections, confidence
-
-    # --- Groq LLM Parsing ---
-    import httpx
-    client = Groq(
-        api_key=api_key, 
-        http_client=httpx.Client(verify=False)
-    )
-    schema = {
-        "type": "object",
-        "properties": {
-            "sections": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "type": {"type": "string", "enum": ["experience", "education", "skills", "summary", "projects", "certifications"]},
-                        "entries": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "entry_id": {"type": "string"},
-                                    "text": {"type": "string"},
-                                    "source_span": {
-                                        "type": "object",
-                                        "properties": {
-                                            "span_id": {"type": "string"},
-                                            "start": {"type": "integer"},
-                                            "end": {"type": "integer"},
-                                            "text": {"type": "string"}
+    # --- Groq/OpenAI Compatible LLM Parsing ---
+    # By using the standard OpenAI client or Groq client format, 
+    # we can easily swap providers by changing the base_url/model in the future.
+    try:
+        import httpx
+        from groq import Groq
+        
+        client = Groq(
+            api_key=api_key, 
+            http_client=httpx.Client(verify=False)
+        )
+        schema = {
+            "type": "object",
+            "properties": {
+                "sections": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "type": {"type": "string", "enum": ["experience", "education", "skills", "summary", "projects", "certifications"]},
+                            "entries": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "entry_id": {"type": "string"},
+                                        "text": {"type": "string"},
+                                        "source_span": {
+                                            "type": "object",
+                                            "properties": {
+                                                "span_id": {"type": "string"},
+                                                "start": {"type": "integer"},
+                                                "end": {"type": "integer"},
+                                                "text": {"type": "string"}
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                },
+                "confidence_score": {
+                    "type": "number",
+                    "description": "A float between 0.0 and 1.0 representing how standard and easily parseable the resume text was. 1.0 means perfect standard sections."
+                },
+                "contact_info": {
+                    "type": "object",
+                    "properties": {
+                        "full_name": {"type": "string"},
+                        "email": {"type": "string"},
+                        "phone": {"type": "string"},
+                        "location": {"type": "string"},
+                        "links": {"type": "array", "items": {"type": "string"}}
+                    }
+                },
+                "skills_inventory": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "source_section": {"type": "string", "enum": ["skills", "experience", "education", "summary", "projects", "certifications"]},
+                            "source_span": {
+                                "type": "object",
+                                "properties": {
+                                    "span_id": {"type": "string"},
+                                    "start": {"type": "integer"},
+                                    "end": {"type": "integer"},
+                                    "text": {"type": "string"}
+                                }
+                            }
+                        }
+                    }
                 }
             },
-            "confidence_score": {
-                "type": "number",
-                "description": "A float between 0.0 and 1.0 representing how standard and easily parseable the resume text was. 1.0 means perfect standard sections."
-            }
-        },
-        "required": ["sections", "confidence_score"]
-    }
-    
-    prompt = f"""
+            "required": ["sections", "confidence_score", "contact_info", "skills_inventory"]
+        }
+        
+        prompt = f"""
 You are an expert resume parser. Parse the following raw resume text into structured JSON.
 Output ONLY valid JSON matching this schema:
 {json.dumps(schema, indent=2)}
@@ -292,7 +378,6 @@ Output ONLY valid JSON matching this schema:
 Raw text to parse:
 \"\"\"{raw_text[:8000]}\"\"\"
 """
-    try:
         response = client.chat.completions.create(
             messages=[{"role": "user", "content": prompt}],
             model="llama-3.1-8b-instant",
@@ -301,6 +386,7 @@ Raw text to parse:
         )
         result = json.loads(response.choices[0].message.content)
         sections = result.get("sections", [])
+        
         # Fix missing source_span defaults
         for sec in sections:
             for entry in sec.get("entries", []):
@@ -308,18 +394,26 @@ Raw text to parse:
                     entry["source_span"] = {"span_id": "gen", "start": 0, "end": len(entry.get("text", "")), "text": entry.get("text", "")}
                 if "entry_id" not in entry:
                     entry["entry_id"] = "gen"
+                    
         confidence = float(result.get("confidence_score", 0.8))
-        return sections, confidence
+        contact_info = result.get("contact_info", {})
+        skills_inventory = result.get("skills_inventory", [])
+        
+        for i, skill in enumerate(skills_inventory):
+            if "source_span" not in skill:
+                skill["source_span"] = {"span_id": f"skill-{i}", "start": 0, "end": len(skill.get("name", "")), "text": skill.get("name", "")}
+            
+        return sections, confidence, contact_info, skills_inventory
     except Exception as e:
-        print("Groq parsing error:", e)
-        # Fallback safely
-        return [{"type": "summary", "entries": [{"entry_id": "err", "text": raw_text[:500], "source_span": {"span_id": "err", "start": 0, "end": min(500, len(raw_text)), "text": raw_text[:500]}}]}], 0.4
+        print("LLM parsing error:", e)
+        # Fallback to local regex if API fails
+        sections, conf = _detect_sections_fallback(raw_text)
+        return sections, conf, None, None
 
 
 # ---------------------------------------------------------------------------
 # Parse logic
 # ---------------------------------------------------------------------------
-
 def _parse(
     resume_id: UUID,
     filename: str,
@@ -329,7 +423,29 @@ def _parse(
     raw_text, layout_flags = _extract_text(filename, content)
     text = raw_text or "[No text extracted; manual review required]"
 
-    sections, parse_confidence = _detect_sections(text)
+    sections, parse_confidence, contact_info, skills_inventory = _detect_sections(text)
+
+    # --- Offline Fallback Extraction ---
+    if contact_info is None or skills_inventory is None:
+        rule_data = _extract_entities_rule_based(text)
+        nlp_data = _extract_entities_nlp(text)
+        raw_skills = _extract_skills(text)
+        
+        contact_info = {
+            "full_name": nlp_data.get("name"),
+            "email": rule_data.get("email"),
+            "phone": rule_data.get("phone"),
+            "location": nlp_data.get("location"),
+            "links": rule_data.get("social_profiles", {}).get("urls", [])
+        }
+        
+        skills_inventory = []
+        for i, skill in enumerate(raw_skills):
+            skills_inventory.append({
+                "name": skill,
+                "source_section": "summary",
+                "source_span": {"span_id": f"fb-skill-{i}", "start": 0, "end": len(skill), "text": skill}
+            })
 
     # Store raw file bytes
     storage_key: str | None = None
@@ -345,14 +461,17 @@ def _parse(
     except Exception:  # noqa: BLE001
         pass  # non-fatal for dev
 
+    # Ensure empty strings for missing contact info fields to satisfy schema expectations if needed,
+    # though optional fields can just be omitted. The schema actually permits omission.
     payload = {
         "schema_version": "1.0.0",
         "resume_id": str(resume_id),
         "sections": sections,
-        "skills_inventory": [],
-        "contact_info": {},
+        "skills_inventory": skills_inventory,
+        "contact_info": {k: v for k, v in contact_info.items() if v is not None},
         "parse_confidence": parse_confidence,
     }
+    
     validate_resume(payload)
 
     return {
@@ -377,7 +496,6 @@ def run_parse(payload: dict) -> dict:
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
-
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"service": "c1-resume-parser", "status": "ok"}
@@ -409,7 +527,6 @@ async def parse_resume(
         },
     )
     return {"job_id": job_id, "status": "queued"}
-
 
 @app.get("/api/v1/jobs/{job_id}")
 def get_job(job_id: UUID) -> dict:

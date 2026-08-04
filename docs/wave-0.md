@@ -8,8 +8,7 @@
 Run both commands with `PYTHONPATH=packages/contracts/src;services/c11-platform/src;services/c9-auth/src` after installing the package requirements.
 
 ## Database
-
-Start PostgreSQL and Redis with `docker compose up -d`, then run:
+Ensure PostgreSQL and Redis are running locally on your system, then run:
 
 ```text
 alembic -c services/c11-platform/alembic.ini upgrade head

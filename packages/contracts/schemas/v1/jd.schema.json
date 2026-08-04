@@ -13,6 +13,13 @@
     "preferred_skills": {"type": "array", "items": {"type": "string"}},
     "experience_years": {"type": ["number", "null"], "minimum": 0},
     "education": {"type": ["string", "null"]},
-    "responsibilities": {"type": "array", "items": {"type": "string"}}
+    "responsibilities": {"type": "array", "items": {"type": "string"}},
+    "company": {"type": ["string", "null"]},
+    "location": {"type": ["string", "null"]},
+    "employment_type": {"type": ["string", "null"]},
+    "qualifications": {"type": "array", "items": {"type": "string"}},
+    "preferred_qualifications": {"type": "array", "items": {"type": "string"}},
+    "industry": {"type": ["string", "null"]},
+    "keywords": {"type": "array", "items": {"type": "string"}}
   }
 }

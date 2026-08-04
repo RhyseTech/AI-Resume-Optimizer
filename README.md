@@ -409,63 +409,6 @@ Each stored file is recorded as `storage_key` on the `resumes` table row.
 
 ---
 
-## 11. Getting Started — Docker (Recommended)
-
-### Prerequisites
-- Docker Desktop 4.x+
-- A Groq API key (get one free at [console.groq.com](https://console.groq.com/))
-
-### Steps
-
-```bash
-# 1. Clone and enter the project
-cd "AI Resume Optimizer"
-
-# 2. Create your .env from the example
-cp .env.example .env
-
-# 3. Edit .env — set your GROQ_API_KEY and a strong JWT_SECRET_KEY
-#    Generate a secret: python -c "import secrets; print(secrets.token_hex(32))"
-nano .env
-
-# 4. Build and start everything
-docker compose up -d
-
-# 5. Migrations run automatically via the migrator service.
-#    Check they completed:
-docker compose logs migrator
-
-# 6. Open the app
-open http://localhost:8010
-```
-
-**All service ports:**
-
-| Port | Service |
-|---|---|
-| 8001 | C1 Resume Parser |
-| 8002 | C2 JD Parser |
-| 8003 | C3 ATS Check |
-| 8004 | C4 Match & Skill Gap |
-| 8005 | C5 Truth Constraints |
-| 8006 | C6 Rewrite Planner |
-| 8007 | C7 Resume Rewriter |
-| 8008 | C8 Scoring & Reports |
-| 8009 | C9 Auth |
-| 8010 | C10 Frontend (nginx) |
-| 5432 | PostgreSQL |
-| 6379 | Redis |
-
-### Health checks
-
-```bash
-for port in 8001 8002 8003 8004 8005 8006 8007 8008 8009; do
-  echo -n "Port $port: "; curl -s http://localhost:$port/health | python -m json.tool
-done
-```
-
----
-
 ## 12. Getting Started — Local Development
 
 Requires Python 3.12+, a running PostgreSQL 16 instance, and a running Redis 7 instance.
@@ -594,7 +537,6 @@ GitHub Actions workflow at `.github/workflows/ci.yml` runs four jobs on every pu
 | **Adversarial Tests** | `test_c7_adversarial.py` — all constraint violations, provider failures, atomicity |
 | **DB Integration Tests** | `test_db_integration.py` — version lifecycle, rollback, unique constraint |
 | **Parser Accuracy** | `test_parser_accuracy.py` — synthetic PDF benchmark |
-| **Docker Build Smoke** | Builds all images, runs migrations, `curl /health` on all 9 API services |
 
 ---
 
@@ -608,7 +550,6 @@ AI Resume Optimizer/
 ├── .github/
 │   └── workflows/
 │       └── ci.yml                   # GitHub Actions CI pipeline
-├── docker-compose.yml               # Full stack: all services + postgres + redis + worker
 ├── pyproject.toml                   # Pytest config + Ruff lint settings
 ├── requirements-dev.txt             # Dev dependencies (pytest, httpx, ruff)
 │
@@ -625,32 +566,25 @@ AI Resume Optimizer/
 │
 └── services/
     ├── c1-resume-parser/            # PDF/DOCX extraction, section detection, OCR
-    │   ├── Dockerfile
     │   └── src/ai_resume_c1/app/main.py
     │
     ├── c2-jd-parser/                # Job description text → jd_json
-    │   └── Dockerfile
     │
     ├── c3-ats-check/                # ATS compatibility scoring with real file inspection
-    │   ├── Dockerfile
     │   └── src/ai_resume_c3/app/main.py
     │
     ├── c4-match-skill-gap/          # JD match scoring + skill gap analysis
-    │   ├── Dockerfile
     │   ├── src/ai_resume_c4/
     │   │   ├── app/main.py          # Scoring engine with alias + semantic matching
     │   │   └── skill_aliases.yaml   # 70+ canonical skills, 200+ aliases
     │
     ├── c5-truth-constraints/        # Hard gate: evidence + constraint flag validation
-    │   ├── Dockerfile
     │   └── src/ai_resume_c5/app/main.py
     │
     ├── c6-rewrite-planner/          # Rewrite plan generator from skill gaps
-    │   ├── Dockerfile
     │   └── src/ai_resume_c6/app/main.py
     │
     ├── c7-resume-rewriter/          # Groq-backed rewriter with 5-constraint enforcement
-    │   ├── Dockerfile
     │   └── src/ai_resume_c7/
     │       ├── rewriter.py          # Core logic: validate, call Groq, apply, validate
     │       ├── config.py            # GROQ_* + rate limit settings
@@ -659,11 +593,9 @@ AI Resume Optimizer/
     │       └── app/main.py          # FastAPI routes
     │
     ├── c8-scoring-reports/          # Before/after scoring, version history, rollback
-    │   ├── Dockerfile
     │   └── src/ai_resume_c8/app/main.py
     │
     ├── c9-auth/                     # JWT auth: signup/login/refresh/logout
-    │   ├── Dockerfile
     │   └── src/ai_resume_c9/
     │       ├── app/main.py          # Auth routes
     │       ├── models.py            # User, RefreshToken
@@ -674,7 +606,6 @@ AI Resume Optimizer/
     │   └── index.html               # Auth + upload + pipeline + dashboard + diff + rollback
     │
     ├── c11-platform/                # Shared platform library
-    │   ├── Dockerfile.worker        # Celery worker (all service tasks)
     │   ├── alembic.ini
     │   ├── migrations/versions/
     │   │   ├── 0001_wave0_foundation.py
@@ -743,7 +674,6 @@ AI Resume Optimizer/
 
 | Component | Technology |
 |---|---|
-| Containerisation | Docker + Docker Compose v2 |
 | CI | GitHub Actions |
 | Service discovery | Static ports (8001–8010) |
 
@@ -761,7 +691,6 @@ AI Resume Optimizer/
 - ✅ Resume version history and rollback
 - ✅ Before/after score re-computation on rewritten content
 - ✅ Full CI pipeline with 5 job categories
-- ✅ Docker Compose with health checks and dependency ordering
 - ✅ Groq token usage and cost tracking
 
 ### Remaining work
