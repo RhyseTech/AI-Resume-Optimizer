@@ -338,6 +338,12 @@
           <div class="card-title"><span class="icon">📊</span> Score Dashboard</div>
           <div class="scores-grid" id="scoresGrid"></div>
 
+          <!-- ATS issues -->
+          <div id="atsIssuesSection" hidden>
+            <div style="font-size:.85rem;font-weight:600;color:var(--muted);margin:16px 0 10px;text-transform:uppercase;letter-spacing:.06em;">ATS Issues &amp; Fixes</div>
+            <div id="atsIssuesList"></div>
+          </div>
+
           <!-- Skill gap -->
           <div id="skillGapSection" hidden>
             <div style="font-size:.85rem;font-weight:600;color:var(--muted);margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em;">Skill Gap</div>
@@ -579,21 +585,8 @@
         );
         const parsed = await waitForJob(SERVICES.parser, queued.job_id);
         STATE.resumeJson = parsed.resume_json;
-        renderSteps('ats'); setProgress(20); setStatus('Parsed! Running ATS check…');
+        renderSteps('ats'); setProgress(15); setStatus('Parsed! Preparing ATS check…');
 
-        // ── Step 2: ATS check ───────────────────────────────────────
-        const atsQ = await apiFetch(
-          `${SERVICES.ats}/api/v1/analyses/${STATE.analysisId}/ats-check`,
-          'POST', { 
-             resume_json: STATE.resumeJson, 
-             raw_file_layout: parsed.layout_flags || {},
-             storage_key: parsed.storage_key || null
-          }
-        );
-        STATE.atsResult = await waitForJob(SERVICES.ats, atsQ.job_id);
-        renderSteps('jd'); setProgress(40); setStatus('ATS done! Checking JD match…');
-
-        // ── Step 3: JD parse + match ────────────────────────────────
         const jdRaw = document.getElementById('jdText').value.trim();
         if (jdRaw) {
           const jdId = crypto.randomUUID();
@@ -603,6 +596,25 @@
           );
           const jdRes = await waitForJob(SERVICES.jd, jdParsed.job_id);
           STATE.jdJson = jdRes.jd_json || { jd_id: jdId, schema_version:'1.0.0', title:'', required_skills:[], preferred_skills:[], experience_years:null, education:null, responsibilities:[] };
+        }
+
+        // ── Step 2: ATS check ───────────────────────────────────────
+        setProgress(20); setStatus('Running ATS check…');
+        const atsQ = await apiFetch(
+          `${SERVICES.ats}/api/v1/analyses/${STATE.analysisId}/ats-check`,
+          'POST', { 
+             resume_json: STATE.resumeJson, 
+             raw_file_layout: parsed.layout_flags || {},
+             storage_key: parsed.storage_key || null,
+             job_description: jdRaw || null,
+             jd_json: STATE.jdJson || null
+          }
+        );
+        STATE.atsResult = await waitForJob(SERVICES.ats, atsQ.job_id);
+        renderSteps('jd'); setProgress(40); setStatus('ATS done! Checking JD match…');
+
+        // ── Step 3: JD match ────────────────────────────────────────
+        if (jdRaw && STATE.jdJson) {
           const matchQ = await apiFetch(
             `${SERVICES.match}/api/v1/analyses/${STATE.analysisId}/jd-match`,
             'POST', { resume_json: STATE.resumeJson, jd_json: STATE.jdJson }
