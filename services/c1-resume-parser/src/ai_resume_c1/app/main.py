@@ -276,25 +276,267 @@ def _detect_sections_fallback(raw_text: str) -> tuple[list[dict], float]:
     return sections, confidence
 
 
-def _detect_sections(raw_text: str) -> tuple[list[dict], float, dict | None, list[dict] | None]:
+def _chunk_text(text: str, max_chars: int = 4000, overlap: int = 500) -> list[tuple[str, int, int]]:
+    if len(text) <= max_chars:
+        return [(text, 0, len(text))]
+        
+    chunks = []
+    start = 0
+    while start < len(text):
+        end = start + max_chars
+        if end >= len(text):
+            chunks.append((text[start:], start, len(text)))
+            break
+            
+        split_point = text.rfind("\n\n", start, end)
+        if split_point == -1 or split_point <= start + (max_chars // 2):
+            split_point = text.rfind("\n", start, end)
+            
+        if split_point == -1 or split_point <= start + (max_chars // 2):
+            split_point = end
+            
+        chunks.append((text[start:split_point].strip(), start, split_point))
+        
+        next_start = split_point - overlap
+        if next_start <= start:
+            next_start = split_point
+        start = next_start
+        
+    return chunks
+
+def _merge_intermediate_results(results: list[tuple[dict, int, int]]) -> dict:
+    merged = {
+        "experience": [],
+        "education": [],
+        "skills": [],
+        "certifications": [],
+        "projects": [],
+        "summary": [],
+        "contact_info": {}
+    }
+    
+    exp_seen = {}
+    for res, c_start, c_end in results:
+        for exp in res.get("experience", []):
+            key = (
+                (exp.get("title") or "").lower().strip(),
+                (exp.get("organization") or "").lower().strip(),
+                (exp.get("start_date") or "").lower().strip(),
+                (exp.get("end_date") or "").lower().strip()
+            )
+            if key not in exp_seen:
+                exp["__source_start"] = c_start
+                exp["__source_end"] = c_end
+                exp_seen[key] = exp
+            else:
+                exp_seen[key]["__source_end"] = max(exp_seen[key].get("__source_end", c_end), c_end)
+                existing_bullets = exp_seen[key].get("bullets", [])
+                new_bullets = exp.get("bullets", [])
+                for b in new_bullets:
+                    if b not in existing_bullets:
+                        existing_bullets.append(b)
+                exp_seen[key]["bullets"] = existing_bullets
+                
+        for edu in res.get("education", []):
+            merged["education"].append((edu, c_start, c_end))
+        for skill in res.get("skills", []):
+            merged["skills"].append((skill, c_start, c_end))
+        for cert in res.get("certifications", []):
+            merged["certifications"].append((cert, c_start, c_end))
+        for proj in res.get("projects", []):
+            merged["projects"].append((proj, c_start, c_end))
+            
+        summ = res.get("summary", "")
+        if summ and isinstance(summ, str):
+            merged["summary"].append((summ, c_start, c_end))
+            
+        if not merged["contact_info"] and res.get("contact_info"):
+            merged["contact_info"] = res.get("contact_info")
+
+    merged["experience"] = list(exp_seen.values())
+    
+    # deduplicate simple lists while preserving first seen bounds
+    def _dedup_list(items):
+        seen = {}
+        for text, start, end in items:
+            if text not in seen:
+                seen[text] = (text, start, end)
+        return list(seen.values())
+
+    merged["skills"] = _dedup_list(merged["skills"])
+    merged["education"] = _dedup_list(merged["education"])
+    merged["certifications"] = _dedup_list(merged["certifications"])
+    merged["projects"] = _dedup_list(merged["projects"])
+    
+    # join summary text, span from first to last
+    if merged["summary"]:
+        merged_summ_text = "\n".join([s[0] for s in merged["summary"]]).strip()
+        min_start = min(s[1] for s in merged["summary"])
+        max_end = max(s[2] for s in merged["summary"])
+        merged["summary"] = [(merged_summ_text, min_start, max_end)]
+    
+    return merged
+
+def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float, dict, list[dict]]:
+    sections = []
+    span_counter = 0
+    
+    def _create_span(start: int, end: int) -> dict:
+        nonlocal span_counter
+        span_id = f"span-{span_counter}"
+        span_counter += 1
+        # Extract the exact substring from raw_text corresponding to chunk boundary
+        text = raw_text[start:end] if start < len(raw_text) and end <= len(raw_text) else ""
+        return {"span_id": span_id, "start": start, "end": end, "text": text}
+        
+    if merged.get("experience"):
+        entries = []
+        for i, exp in enumerate(merged["experience"]):
+            text_repr = f"{exp.get('title')} at {exp.get('organization')}\n{exp.get('start_date')} - {exp.get('end_date')}"
+            for b in exp.get("bullets", []):
+                text_repr += f"\n- {b}"
+                
+            start = exp.get("__source_start", 0)
+            end = exp.get("__source_end", len(raw_text))
+            entries.append({
+                "entry_id": f"exp-{i}",
+                "text": text_repr.strip(),
+                "title": exp.get("title") or "",
+                "organization": exp.get("organization") or "",
+                "start_date": exp.get("start_date") or "",
+                "end_date": exp.get("end_date") or "",
+                "bullets": exp.get("bullets") or [],
+                "source_span": _create_span(start, end)
+            })
+        sections.append({"type": "experience", "entries": entries})
+
+    if merged.get("education"):
+        entries = []
+        for i, (text_repr, start, end) in enumerate(merged["education"]):
+            entries.append({
+                "entry_id": f"edu-{i}",
+                "text": str(text_repr),
+                "source_span": _create_span(start, end)
+            })
+        sections.append({"type": "education", "entries": entries})
+        
+    if merged.get("projects"):
+        entries = []
+        for i, (text_repr, start, end) in enumerate(merged["projects"]):
+            entries.append({
+                "entry_id": f"proj-{i}",
+                "text": str(text_repr),
+                "source_span": _create_span(start, end)
+            })
+        sections.append({"type": "projects", "entries": entries})
+
+    if merged.get("certifications"):
+        entries = []
+        for i, (text_repr, start, end) in enumerate(merged["certifications"]):
+            entries.append({
+                "entry_id": f"cert-{i}",
+                "text": str(text_repr),
+                "source_span": _create_span(start, end)
+            })
+        sections.append({"type": "certifications", "entries": entries})
+        
+    if merged.get("skills"):
+        entries = []
+        text_repr = ", ".join([s[0] for s in merged["skills"]])
+        start = min(s[1] for s in merged["skills"]) if merged["skills"] else 0
+        end = max(s[2] for s in merged["skills"]) if merged["skills"] else len(raw_text)
+        entries.append({
+            "entry_id": "skills-0",
+            "text": text_repr,
+            "source_span": _create_span(start, end)
+        })
+        sections.append({"type": "skills", "entries": entries})
+        
+    if merged.get("summary"):
+        summ_text, start, end = merged["summary"][0]
+        entries = [{
+            "entry_id": "summary-0",
+            "text": summ_text,
+            "source_span": _create_span(start, end)
+        }]
+        sections.append({"type": "summary", "entries": entries})
+
+    skills_inventory = []
+    for i, (skill, start, end) in enumerate(merged.get("skills", [])):
+        skills_inventory.append({
+            "name": skill,
+            "source_section": "skills",
+            "source_span": _create_span(start, end)
+        })
+        
+    contact_info = merged.get("contact_info") or {}
+    
+    # Calculate confidence based on extracted sections
+    extraction_ok = bool(raw_text)
+    section_types = {s["type"] for s in sections}
+    section_coverage = len(section_types & {"experience", "education", "skills"}) / 3
+    confidence = round((0.6 if extraction_ok else 0.1) + 0.3 * section_coverage, 3)
+
+    return sections, confidence, contact_info, skills_inventory
+
+
+def _detect_sections(raw_text: str) -> tuple[list[dict], float, dict, list[dict]]:
     """
-    Parse raw text into structured sections using LLM.
+    Parse raw text into structured sections using chunked LLM extraction and deterministic merge.
     Returns (sections, parse_confidence, contact_info, skills_inventory).
-    If LLM fails or is disabled, returns None for contact_info/skills to trigger fallback.
+    If LLM fails or is disabled, falls back to legacy regex safely.
     """
     import os
     import json
+    import time
     
     extra = getattr(settings, "model_extra", {}) if settings is not None else {}
     api_key = os.environ.get("GROQ_API_KEY") or (extra.get("groq_api_key") if isinstance(extra, dict) else None)
+    model_name = os.environ.get("GROQ_MODEL") or (extra.get("groq_model") if isinstance(extra, dict) else None) or "llama-3.3-70b-versatile"
     
     if not api_key or api_key == "your-groq-api-key-here":
         sections, conf = _detect_sections_fallback(raw_text)
-        return sections, conf, None, None
+        return sections, conf, {}, []
 
-    # --- Groq/OpenAI Compatible LLM Parsing ---
-    # By using the standard OpenAI client or Groq client format, 
-    # we can easily swap providers by changing the base_url/model in the future.
+    chunks = _chunk_text(raw_text)
+    
+    intermediate_schema = {
+        "type": "object",
+        "properties": {
+            "experience": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "organization": {"type": "string"},
+                        "start_date": {"type": "string"},
+                        "end_date": {"type": "string"},
+                        "bullets": {"type": "array", "items": {"type": "string"}}
+                    }
+                }
+            },
+            "education": {"type": "array", "items": {"type": "string"}},
+            "skills": {"type": "array", "items": {"type": "string"}},
+            "certifications": {"type": "array", "items": {"type": "string"}},
+            "projects": {"type": "array", "items": {"type": "string"}},
+            "summary": {"type": "string"},
+            "contact_info": {
+                "type": "object",
+                "properties": {
+                    "full_name": {"type": "string"},
+                    "email": {"type": "string"},
+                    "phone": {"type": "string"},
+                    "location": {"type": "string"},
+                    "links": {"type": "array", "items": {"type": "string"}}
+                }
+            }
+        }
+    }
+    
+    results = []
+    all_failed = True
+    
     try:
         import httpx
         from groq import Groq
@@ -303,113 +545,66 @@ def _detect_sections(raw_text: str) -> tuple[list[dict], float, dict | None, lis
             api_key=api_key, 
             http_client=httpx.Client(verify=False)
         )
-        schema = {
-            "type": "object",
-            "properties": {
-                "sections": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "type": {"type": "string", "enum": ["experience", "education", "skills", "summary", "projects", "certifications"]},
-                            "entries": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "entry_id": {"type": "string"},
-                                        "text": {"type": "string"},
-                                        "source_span": {
-                                            "type": "object",
-                                            "properties": {
-                                                "span_id": {"type": "string"},
-                                                "start": {"type": "integer"},
-                                                "end": {"type": "integer"},
-                                                "text": {"type": "string"}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "confidence_score": {
-                    "type": "number",
-                    "description": "A float between 0.0 and 1.0 representing how standard and easily parseable the resume text was. 1.0 means perfect standard sections."
-                },
-                "contact_info": {
-                    "type": "object",
-                    "properties": {
-                        "full_name": {"type": "string"},
-                        "email": {"type": "string"},
-                        "phone": {"type": "string"},
-                        "location": {"type": "string"},
-                        "links": {"type": "array", "items": {"type": "string"}}
-                    }
-                },
-                "skills_inventory": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "name": {"type": "string"},
-                            "source_section": {"type": "string", "enum": ["skills", "experience", "education", "summary", "projects", "certifications"]},
-                            "source_span": {
-                                "type": "object",
-                                "properties": {
-                                    "span_id": {"type": "string"},
-                                    "start": {"type": "integer"},
-                                    "end": {"type": "integer"},
-                                    "text": {"type": "string"}
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            "required": ["sections", "confidence_score", "contact_info", "skills_inventory"]
-        }
         
-        prompt = f"""
-You are an expert resume parser. Parse the following raw resume text into structured JSON.
-Output ONLY valid JSON matching this schema:
-{json.dumps(schema, indent=2)}
+        for i, (chunk, c_start, c_end) in enumerate(chunks):
+            prompt = f"""
+Extract structured information from the following resume text chunk. Output valid JSON matching the schema.
+Schema:
+{json.dumps(intermediate_schema)}
 
-Raw text to parse:
-\"\"\"{raw_text[:8000]}\"\"\"
+IMPORTANT INSTRUCTIONS:
+- Identify actual employment entries.
+- Preserve the employer/organization and title.
+- Extract start/end dates when present. Represent current employment according to existing text (e.g. 'Present').
+- Preserve meaningful bullets. Do NOT convert experience into total years.
+- Only extract information present in this chunk. Do not hallucinate.
+- If information is not in this chunk, leave it empty.
+
+Resume Chunk {i+1}/{len(chunks)}:
+\"\"\"{chunk}\"\"\"
 """
-        response = client.chat.completions.create(
-            messages=[{"role": "user", "content": prompt}],
-            model="llama-3.1-8b-instant",
-            response_format={"type": "json_object"},
-            temperature=0.0
-        )
-        result = json.loads(response.choices[0].message.content)
-        sections = result.get("sections", [])
-        
-        # Fix missing source_span defaults
-        for sec in sections:
-            for entry in sec.get("entries", []):
-                if "source_span" not in entry:
-                    entry["source_span"] = {"span_id": "gen", "start": 0, "end": len(entry.get("text", "")), "text": entry.get("text", "")}
-                if "entry_id" not in entry:
-                    entry["entry_id"] = "gen"
-                    
-        confidence = float(result.get("confidence_score", 0.8))
-        contact_info = result.get("contact_info", {})
-        skills_inventory = result.get("skills_inventory", [])
-        
-        for i, skill in enumerate(skills_inventory):
-            if "source_span" not in skill:
-                skill["source_span"] = {"span_id": f"skill-{i}", "start": 0, "end": len(skill.get("name", "")), "text": skill.get("name", "")}
+            success = False
+            for attempt in range(2): # Max 2 attempts per chunk
+                try:
+                    response = client.chat.completions.create(
+                        messages=[{"role": "user", "content": prompt}],
+                        model=model_name,
+                        response_format={"type": "json_object"},
+                        temperature=0.0
+                    )
+                    results.append((response.choices[0].message.content, c_start, c_end))
+                    success = True
+                    break
+                except Exception as e:
+                    print(f"LLM parsing error for chunk {i+1} attempt {attempt+1}:", e)
+                    time.sleep(1)
             
-        return sections, confidence, contact_info, skills_inventory
+            if not success:
+                # To prevent returning incomplete/partial resume silently,
+                # any single chunk failure causes the whole document to fallback.
+                all_failed = True
+                break
+        else:
+            # Only execute if the for-loop didn't break (i.e. all chunks succeeded)
+            all_failed = False
+
     except Exception as e:
-        print("LLM parsing error:", e)
-        # Fallback to local regex if API fails
+        print("LLM parsing setup error:", e)
+        
+    if all_failed:
         sections, conf = _detect_sections_fallback(raw_text)
-        return sections, conf, None, None
+        return sections, conf, {}, []
+
+    parsed_results = []
+    for r, start, end in results:
+        try:
+            parsed = json.loads(r)
+            parsed_results.append((parsed, start, end))
+        except Exception:
+            pass
+
+    merged = _merge_intermediate_results(parsed_results)
+    return _map_to_final_schema(merged, raw_text)
 
 
 # ---------------------------------------------------------------------------

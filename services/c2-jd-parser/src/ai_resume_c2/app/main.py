@@ -198,13 +198,40 @@ def _rule_extract_sections(raw_text: str) -> dict:
     return buckets
 
 
-def _extract_skills_from_text(raw_text: str) -> list[str]:
-    lower = raw_text.lower()
-    found = []
-    for skill in SKILL_PATTERNS:
-        if skill in lower:
-            found.append(skill.upper() if skill in {"aws", "gcp", "sql", "git"} else skill.title() if " " not in skill else skill)
-    return _dedupe_keep_order(found)
+def _extract_raw_skills(lines: list[str], is_required: bool) -> list[dict]:
+    skills = []
+    stop_words = {"bachelor", "master", "degree", "computer", "science", "engineering", 
+                  "equivalent", "experience", "minimum", "years", "professional", "software", 
+                  "data", "strong", "proficiency", "hands", "on", "must", "know", 
+                  "qualifications", "requirements", "preferred", "knowledge", "ability"}
+    
+    for i, line in enumerate(lines):
+        clean_line = re.sub(r'^-\s*|^\*\s*', '', line).strip()
+        if not clean_line:
+            continue
+            
+        # Match specific tech patterns first, then capitalized phrases, acronyms
+        terms = re.finditer(r'[a-zA-Z0-9]+\.js\b|C\+\+|C#|\.NET|\b(?:[A-Z][A-Za-z0-9]+(?:\s+[A-Z][A-Za-z0-9]+)*)\b|\b[A-Z]{2,}\b', clean_line)
+        
+        for match in terms:
+            term = match.group().strip()
+            words = term.split()
+            if all(w.lower() in stop_words for w in words):
+                continue
+            if len(term) > 1:
+                import uuid
+                span_id = f"jd-span-{uuid.uuid4().hex[:8]}"
+                skills.append({
+                    "text": term,
+                    "required": is_required,
+                    "source_span": {
+                        "span_id": span_id,
+                        "text": line,
+                        "start": 0,
+                        "end": 0
+                    }
+                })
+    return skills
 
 
 def _extract_entities_nlp(raw_text: str) -> dict:
@@ -320,14 +347,43 @@ Job Description:
 
 
 def _merge_results(rule_data: dict, nlp_data: dict, llm_data: dict, section_data: dict) -> dict:
-    required_skills = _dedupe_keep_order(
-        (llm_data.get("required_skills") or [])
-        + _extract_skills_from_text(" ".join(section_data.get("skills", [])))
-        + _extract_skills_from_text(" ".join(section_data.get("qualifications", [])))
+    
+    def _map_llm_skills(llm_skills: list, is_required: bool) -> list[dict]:
+        out = []
+        for s in llm_skills:
+            if isinstance(s, dict): out.append(s)
+            else:
+                import uuid
+                out.append({
+                    "text": str(s),
+                    "required": is_required,
+                    "source_span": {
+                        "span_id": f"jd-span-{uuid.uuid4().hex[:8]}",
+                        "text": str(s),
+                        "start": 0, "end": 0
+                    }
+                })
+        return out
+        
+    def _dedupe_skills(skills: list[dict]) -> list[dict]:
+        seen = set()
+        out = []
+        for s in skills:
+            t = s["text"].lower().strip()
+            if t and t not in seen:
+                seen.add(t)
+                out.append(s)
+        return out
+
+    required_skills = _dedupe_skills(
+        _map_llm_skills(llm_data.get("required_skills") or [], True)
+        + _extract_raw_skills(section_data.get("skills", []), True)
+        + _extract_raw_skills(section_data.get("qualifications", []), True)
     )
 
-    preferred_skills = _dedupe_keep_order(
-        (llm_data.get("preferred_skills") or [])
+    preferred_skills = _dedupe_skills(
+        _map_llm_skills(llm_data.get("preferred_skills") or [], False)
+        + _extract_raw_skills(section_data.get("preferred", []), False)
     )
 
     responsibilities = _dedupe_keep_order(
@@ -348,8 +404,8 @@ def _merge_results(rule_data: dict, nlp_data: dict, llm_data: dict, section_data
     keywords = _dedupe_keep_order(
         (llm_data.get("keywords") or [])
         + nlp_data.get("domain_keywords", [])
-        + required_skills
-        + preferred_skills
+        + [s["text"] for s in required_skills]
+        + [s["text"] for s in preferred_skills]
     )
 
     title = llm_data.get("title") or rule_data.get("title") or "Untitled role"
