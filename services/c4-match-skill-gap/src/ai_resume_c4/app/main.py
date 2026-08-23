@@ -450,6 +450,7 @@ def _match(payload: MatchRequest) -> dict:
                 "required": is_required,
                 "confidence": res["confidence"],
                 "status": res["status"],
+                "classification": res["status"].title(),
                 "evidence": res["evidence"],
             }
         )
@@ -514,6 +515,9 @@ def _match(payload: MatchRequest) -> dict:
 
 def run_match(payload: dict) -> dict:
     return _match(MatchRequest.model_validate(payload))
+
+
+_score = _match
 
 
 @app.get("/health")

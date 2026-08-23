@@ -66,11 +66,11 @@ EDUCATION_HINTS = [
 ]
 
 SECTION_HEADERS = {
-    "responsibilities": re.compile(r"^(responsibilities|what you'll do|what you will do|duties|role responsibilities)$", re.I),
-    "qualifications": re.compile(r"^(qualifications|requirements|what we're looking for|you should have|must have)$", re.I),
-    "preferred": re.compile(r"^(preferred qualifications|preferred skills|good to have|nice to have|bonus)$", re.I),
-    "skills": re.compile(r"^(skills|required skills|technical skills|core skills|competencies)$", re.I),
-    "about": re.compile(r"^(about the role|role summary|summary|overview)$", re.I),
+    "responsibilities": re.compile(r"^(responsibilities|what you'll do|what you will do|duties|role responsibilities)[\s:]*$", re.I),
+    "qualifications": re.compile(r"^(qualifications|requirements|qualifications\s*/\s*requirements|what we're looking for|you should have|must have)[\s:]*$", re.I),
+    "preferred": re.compile(r"^(preferred qualifications|preferred skills|good to have|nice to have|bonus)[\s:]*$", re.I),
+    "skills": re.compile(r"^(skills|required skills|technical skills|core skills|competencies)[\s:]*$", re.I),
+    "about": re.compile(r"^(about the role|role summary|summary|overview)[\s:]*$", re.I),
 }
 
 SKILL_PATTERNS = [

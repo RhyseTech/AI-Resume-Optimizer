@@ -30,12 +30,15 @@ app.add_middleware(
 
 
 class ReportInput(BaseModel):
-    resume_id: str
-    original_resume_json: dict
-    rewritten_resume_json: dict
+    resume_id: str = ""
+    original_resume_json: dict = Field(default_factory=dict)
+    rewritten_resume_json: dict = Field(default_factory=dict)
     jd_json: dict | None = None
-    original_ats_score: float = Field(ge=0, le=100)
-    original_jd_match_score: float = Field(ge=0, le=100)
+    original_ats_score: float = Field(default=0, ge=0, le=100)
+    original_jd_match_score: float = Field(default=0, ge=0, le=100)
+    rewritten_ats_score: float = Field(default=0, ge=0, le=100)
+    rewritten_jd_match_score: float = Field(default=0, ge=0, le=100)
+    resume_version_id: UUID | None = None
     rewrite_job_id: str | None = None
 
 
@@ -64,6 +67,15 @@ def _build_report(
         },
         "delta": round(after - before, 2),
     }
+
+
+def _report(payload: ReportInput) -> dict:
+    return _build_report(
+        original_ats=payload.original_ats_score,
+        original_jd=payload.original_jd_match_score,
+        rewritten_ats=payload.rewritten_ats_score or payload.original_ats_score,
+        rewritten_jd=payload.rewritten_jd_match_score or payload.original_jd_match_score,
+    )
 
 
 @app.get("/health")

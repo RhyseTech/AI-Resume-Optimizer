@@ -285,7 +285,8 @@ def _detect_sections(raw_text: str) -> tuple[list[dict], float, dict | None, lis
     import os
     import json
     
-    api_key = os.environ.get("GROQ_API_KEY") or getattr(settings, "model_extra", {}).get("groq_api_key", None)
+    extra = getattr(settings, "model_extra", {}) if settings is not None else {}
+    api_key = os.environ.get("GROQ_API_KEY") or (extra.get("groq_api_key") if isinstance(extra, dict) else None)
     
     if not api_key or api_key == "your-groq-api-key-here":
         sections, conf = _detect_sections_fallback(raw_text)

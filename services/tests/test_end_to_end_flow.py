@@ -20,7 +20,7 @@ def test_upload_parse_score_gate_rewrite_report(monkeypatch):
     gate = _validate(ValidationRequest(resume_json=resume_json, rewrite_plan_json=plan))
     assert gate["gate_passed"] is True
 
-    monkeypatch.setattr(rewriter, "_call_groq", lambda source, change: source + " (clarified)")
+    monkeypatch.setattr(rewriter, "_call_groq", lambda source, change: (source + " (clarified)", {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}))
     rewritten = rewriter.rewrite(resume_json, gate["gate_passed"], gate["approved_changes"])
     assert rewritten["gate_passed"] is True
     report = _report(ReportInput(original_ats_score=ats["ats_score"], original_jd_match_score=match["jd_match_score"], rewritten_ats_score=ats["ats_score"], rewritten_jd_match_score=match["jd_match_score"], resume_version_id=uuid4()))
