@@ -1,0 +1,242 @@
+aws:
+  name: "Amazon Web Services"
+  aliases: ["AWS", "Amazon AWS"]
+  type: "platform"
+  relationships:
+    - type: "RELATED"
+      target: "azure"
+    - type: "RELATED"
+      target: "gcp"
+
+gcp:
+  name: "Google Cloud Platform"
+  aliases: ["GCP", "Google Cloud"]
+  type: "platform"
+  relationships:
+    - type: "RELATED"
+      target: "aws"
+    - type: "RELATED"
+      target: "azure"
+
+azure:
+  name: "Microsoft Azure"
+  aliases: ["Azure"]
+  type: "platform"
+  relationships:
+    - type: "RELATED"
+      target: "aws"
+    - type: "RELATED"
+      target: "gcp"
+
+ec2:
+  name: "Amazon EC2"
+  aliases: ["EC2", "Elastic Compute Cloud"]
+  type: "tool"
+  relationships:
+    - type: "CHILD"
+      target: "aws"
+
+s3:
+  name: "Amazon S3"
+  aliases: ["S3", "Simple Storage Service"]
+  type: "tool"
+  relationships:
+    - type: "CHILD"
+      target: "aws"
+
+kubernetes:
+  name: "Kubernetes"
+  aliases: ["K8s"]
+  type: "platform"
+  relationships:
+    - type: "RELATED"
+      target: "docker"
+
+docker:
+  name: "Docker"
+  aliases: []
+  type: "tool"
+  relationships:
+    - type: "RELATED"
+      target: "kubernetes"
+
+python:
+  name: "Python"
+  aliases: []
+  type: "language"
+  relationships:
+    - type: "RELATED"
+      target: "pyspark"
+
+java:
+  name: "Java"
+  aliases: []
+  type: "language"
+
+javascript:
+  name: "JavaScript"
+  aliases: ["JS"]
+  type: "language"
+  relationships:
+    - type: "RELATED"
+      target: "typescript"
+
+typescript:
+  name: "TypeScript"
+  aliases: ["TS"]
+  type: "language"
+  relationships:
+    - type: "RELATED"
+      target: "javascript"
+    - type: "CHILD"
+      target: "javascript"
+
+c_sharp:
+  name: "C#"
+  aliases: ["C Sharp"]
+  type: "language"
+  relationships:
+    - type: "RELATED"
+      target: "dotnet"
+
+c_plus_plus:
+  name: "C++"
+  aliases: ["CPP"]
+  type: "language"
+  relationships:
+    - type: "RELATED"
+      target: "c"
+
+c:
+  name: "C"
+  aliases: []
+  type: "language"
+
+dotnet:
+  name: ".NET"
+  aliases: ["DotNet", ".NET Framework", "ASP.NET"]
+  type: "platform"
+  relationships:
+    - type: "RELATED"
+      target: "c_sharp"
+
+sql:
+  name: "SQL"
+  aliases: ["Structured Query Language"]
+  type: "language"
+
+postgresql:
+  name: "PostgreSQL"
+  aliases: ["Postgres"]
+  type: "database"
+  relationships:
+    - type: "CHILD"
+      target: "sql"
+
+mysql:
+  name: "MySQL"
+  aliases: []
+  type: "database"
+  relationships:
+    - type: "CHILD"
+      target: "sql"
+
+apache_spark:
+  name: "Apache Spark"
+  aliases: ["Spark"]
+  type: "platform"
+  relationships:
+    - type: "RELATED"
+      target: "databricks"
+
+pyspark:
+  name: "PySpark"
+  aliases: []
+  type: "tool"
+  relationships:
+    - type: "CHILD"
+      target: "apache_spark"
+    - type: "RELATED"
+      target: "python"
+
+databricks:
+  name: "Databricks"
+  aliases: []
+  type: "platform"
+  relationships:
+    - type: "RELATED"
+      target: "apache_spark"
+
+react:
+  name: "React"
+  aliases: ["ReactJS", "React.js"]
+  type: "framework"
+  relationships:
+    - type: "CHILD"
+      target: "javascript"
+    - type: "RELATED"
+      target: "react_native"
+
+react_native:
+  name: "React Native"
+  aliases: []
+  type: "framework"
+  relationships:
+    - type: "RELATED"
+      target: "react"
+
+spring:
+  name: "Spring"
+  aliases: ["Spring Framework", "Spring Boot"]
+  type: "framework"
+  relationships:
+    - type: "CHILD"
+      target: "java"
+
+go:
+  name: "Go"
+  aliases: ["Golang"]
+  type: "language"
+
+r:
+  name: "R"
+  aliases: ["R programming"]
+  type: "language"
+
+ci_cd:
+  name: "CI/CD"
+  aliases: ["Continuous Integration", "Continuous Deployment"]
+  type: "concept"
+
+github_actions:
+  name: "GitHub Actions"
+  aliases: []
+  type: "tool"
+  relationships:
+    - type: "CHILD"
+      target: "github"
+    - type: "RELATED"
+      target: "ci_cd"
+
+github:
+  name: "GitHub"
+  aliases: []
+  type: "tool"
+
+terraform:
+  name: "Terraform"
+  aliases: []
+  type: "tool"
+
+airflow:
+  name: "Apache Airflow"
+  aliases: ["Airflow"]
+  type: "tool"
+
+node_js:
+  name: "Node.js"
+  aliases: ["NodeJS", "Node JS"]
+  type: "framework"
+  relationships:
+    - type: "CHILD"
+      target: "javascript"

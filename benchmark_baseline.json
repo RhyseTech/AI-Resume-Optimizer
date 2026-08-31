@@ -1,0 +1,26 @@
+{
+  "scoring_model_version": "v1.1.0-Step12-Accepted",
+  "resume_quality": {
+    "weight": 0.35,
+    "components": {
+      "parseability": 0.40,
+      "ats_essentials": 0.20,
+      "content_quality": 0.30,
+      "recruiter_signals": 0.10
+    }
+  },
+  "job_fit": {
+    "weight": 0.65,
+    "components": {
+      "required_skills": 0.45,
+      "preferred_skills": 0.10,
+      "responsibilities": 0.25,
+      "experience": 0.10,
+      "role_alignment": 0.10
+    }
+  },
+  "penalty_curves": {
+    "required_skill_coverage_under_50_percent": "req_multiplier = max(0.2, (req_score / 50.0))",
+    "critical_requirement_missing": "critical_penalty_mult *= 0.8"
+  }
+}

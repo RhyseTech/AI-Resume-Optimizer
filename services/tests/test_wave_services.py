@@ -8,8 +8,8 @@ from ai_resume_c8.app.main import ReportInput, _report
 
 def test_c4_uses_resolved_skill_formula_and_thresholds():
     result = _score(MatchRequest(resume_json={"skills_inventory": [{"name": "Python"}]}, jd_json={"required_skills": ["Python"], "preferred_skills": [], "experience_years": None, "education": None}))
-    assert result["skill_gap"][0]["classification"] in {"Partial", "Present"}
-    assert 0.7 <= result["skill_gap"][0]["confidence"] <= 1.0
+    assert any(x in result["required_skills"][0]["relationship"] for x in ["Exact", "Alias", "Related", "Child"])
+    assert result["required_skills"][0]["score_contribution"] > 0
     assert result["jd_match_score"] > 0
 
 

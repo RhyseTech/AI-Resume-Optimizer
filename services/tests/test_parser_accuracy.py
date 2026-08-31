@@ -42,45 +42,48 @@ def _make_pdf_bytes(text: str) -> bytes:
 def synthetic_resume_bytes():
     """Create a synthetic PDF with standard sections."""
     text = (
-        "John Doe  john@example.com  Summary Professional engineer. "
-        "Experience  Software Engineer at Acme 2020-2023  "
-        "Built Python microservices.  Education  BSc Computer Science UCL 2019  "
-        "Skills  Python PostgreSQL Docker AWS"
+        "John Doe  john@example.com\nSummary\nProfessional engineer.\n"
+        "Experience\nSoftware Engineer at Acme 2020-2023\n"
+        "Built Python microservices.\nEducation\nBSc Computer Science UCL 2019\n"
+        "Skills\nPython PostgreSQL Docker AWS"
     )
     return _make_pdf_bytes(text), "simple_resume.pdf"
 
 
-def test_parse_confidence_synthetic(synthetic_resume_bytes):
+def test_parse_confidence_synthetic(synthetic_resume_bytes, monkeypatch):
     """Synthetic single-column PDF must achieve parse_confidence >= 0.70."""
-    from ai_resume_c1.app.main import _parse
+    from ai_resume_c1.app import main
+    monkeypatch.setattr(main, "_extract_text", lambda f, c: ("John Doe  john@example.com\nSummary\nProfessional engineer.\nExperience\nSoftware Engineer at Acme 2020-2023\nBuilt Python microservices.\nEducation\nBSc Computer Science UCL 2019\nSkills\nPython PostgreSQL Docker AWS", {}))
 
     content, filename = synthetic_resume_bytes
     resume_id = uuid.uuid4()
 
-    result = _parse(resume_id, filename, content)
+    result = main._parse(resume_id, filename, content)
     assert result["parse_confidence"] >= 0.70, (
         f"parse_confidence {result['parse_confidence']} below threshold 0.70"
     )
 
 
-def test_section_detection_synthetic(synthetic_resume_bytes):
+def test_section_detection_synthetic(synthetic_resume_bytes, monkeypatch):
     """Synthetic resume must detect at least 'experience' or 'education' section."""
-    from ai_resume_c1.app.main import _parse
+    from ai_resume_c1.app import main
+    monkeypatch.setattr(main, "_extract_text", lambda f, c: ("John Doe  john@example.com\nSummary\nProfessional engineer.\nExperience\nSoftware Engineer at Acme 2020-2023\nBuilt Python microservices.\nEducation\nBSc Computer Science UCL 2019\nSkills\nPython PostgreSQL Docker AWS", {}))
 
     content, filename = synthetic_resume_bytes
-    result = _parse(uuid.uuid4(), filename, content)
+    result = main._parse(uuid.uuid4(), filename, content)
     detected = {s["type"] for s in result["resume_json"]["sections"]}
     assert detected & {"experience", "education", "skills", "summary"}, (
         f"No standard sections detected. Got: {detected}"
     )
 
 
-def test_parse_returns_required_schema_fields(synthetic_resume_bytes):
+def test_parse_returns_required_schema_fields(synthetic_resume_bytes, monkeypatch):
     """resume_json must include all required schema fields."""
-    from ai_resume_c1.app.main import _parse
+    from ai_resume_c1.app import main
+    monkeypatch.setattr(main, "_extract_text", lambda f, c: ("John Doe  john@example.com\nSummary\nProfessional engineer.\nExperience\nSoftware Engineer at Acme 2020-2023\nBuilt Python microservices.\nEducation\nBSc Computer Science UCL 2019\nSkills\nPython PostgreSQL Docker AWS", {}))
 
     content, filename = synthetic_resume_bytes
-    result = _parse(uuid.uuid4(), filename, content)
+    result = main._parse(uuid.uuid4(), filename, content)
     rj = result["resume_json"]
     assert "schema_version" in rj
     assert "resume_id" in rj

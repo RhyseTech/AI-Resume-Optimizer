@@ -1,0 +1,88 @@
+[
+  {
+    "filename": "Charan_Resume.pdf",
+    "bullets": 3,
+    "quantified": 2,
+    "outcome": 0,
+    "responsibility_only": 0,
+    "weak_bullets": 0,
+    "content_score": 85.0,
+    "top_issues": [
+      "2 metrics found, but no clear business outcomes."
+    ]
+  },
+  {
+    "filename": "Gajendra_DataEngineer_Resume.pdf",
+    "bullets": 7,
+    "quantified": 0,
+    "outcome": 0,
+    "responsibility_only": 0,
+    "weak_bullets": 0,
+    "content_score": 65.0,
+    "top_issues": [
+      "4/7 bullets end with a period.",
+      "No quantified metrics or business outcomes detected."
+    ]
+  },
+  {
+    "filename": "Kyvalya_pothula_dotnet_developer.pdf",
+    "bullets": 0,
+    "quantified": 0,
+    "outcome": 0,
+    "responsibility_only": 0,
+    "weak_bullets": 0,
+    "content_score": 0.0,
+    "top_issues": [
+      "No measurable experience bullets detected."
+    ]
+  },
+  {
+    "filename": "Praneethkumar_Resume.pdf",
+    "bullets": 0,
+    "quantified": 0,
+    "outcome": 0,
+    "responsibility_only": 0,
+    "weak_bullets": 0,
+    "content_score": 0.0,
+    "top_issues": [
+      "No measurable experience bullets detected."
+    ]
+  },
+  {
+    "filename": "Reena ResumeT2.pdf",
+    "bullets": 0,
+    "quantified": 0,
+    "outcome": 0,
+    "responsibility_only": 0,
+    "weak_bullets": 0,
+    "content_score": 0.0,
+    "top_issues": [
+      "No measurable experience bullets detected."
+    ]
+  },
+  {
+    "filename": "resume.pdf",
+    "bullets": 8,
+    "quantified": 4,
+    "outcome": 2,
+    "responsibility_only": 1,
+    "weak_bullets": 1,
+    "content_score": 85.0,
+    "top_issues": [
+      "1/8 bullets end with a period.",
+      "1 bullets use passive phrasing."
+    ]
+  },
+  {
+    "filename": "empty.pdf",
+    "bullets": 0,
+    "quantified": 0,
+    "outcome": 0,
+    "responsibility_only": 0,
+    "weak_bullets": 0,
+    "content_score": 0.0,
+    "top_issues": [
+      "No measurable experience bullets detected."
+    ]
+  }
+]

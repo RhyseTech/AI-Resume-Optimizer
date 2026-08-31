@@ -26,13 +26,13 @@ def test_c7_never_calls_provider_when_c5_gate_fails(monkeypatch):
 
 
 def test_c7_rejects_invented_metric_after_generation(monkeypatch):
-    monkeypatch.setattr(rewriter, "_call_groq", lambda source, change: "Improved pipeline latency by 99%")
+    monkeypatch.setattr(rewriter, "_call_groq", lambda source, change: ("Improved pipeline latency by 99%", {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}))
     with pytest.raises(rewriter.RewriteRejected, match="no_metric_invention"):
         rewriter.rewrite(_resume(), True, [_change()])
 
 
 def test_c7_accepts_evidence_bounded_generation(monkeypatch):
-    monkeypatch.setattr(rewriter, "_call_groq", lambda source, change: "Reduced pipeline latency by 20%")
+    monkeypatch.setattr(rewriter, "_call_groq", lambda source, change: ("Reduced pipeline latency by 20%", {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}))
     result = rewriter.rewrite(_resume(), True, [_change()])
     assert result["gate_passed"] is True
     assert result["changes"][0]["source_evidence_ref"] == "span-1"

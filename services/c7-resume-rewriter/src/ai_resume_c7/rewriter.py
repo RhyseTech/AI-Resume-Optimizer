@@ -99,6 +99,9 @@ def _call_groq(source_text: str, change: dict) -> tuple[str, dict]:
         "Do not add any other unrelated facts, employers, or dates. "
         "Return JSON only with one string field: after_text."
     )
+    if "remediation_feedback" in change:
+        system += "\n\nCRITICAL INSTRUCTION: You failed a strict constraint on your previous attempt. Read 'remediation_feedback' in the user prompt and correct your mistake!"
+
     user = json.dumps(
         {"source_text": source_text, "approved_change": change}, ensure_ascii=False
     )
@@ -274,18 +277,13 @@ def rewrite(
     for change in approved_changes:
         before_text = spans[change["source_evidence_ref"]]
 
-        # Call Groq (with retries)
+        # Call Groq with Remediation wrapper
         try:
-            after_text, usage = _call_groq(before_text, change)
-
-            # All post-generation constraint checks
-            post_validate(before_text, after_text, change)
-
-            # Full before/after diff validation
-            _validate_diff(before_text, after_text, change)
+            from .remediation import attempt_rewrite_with_remediation
+            after_text, usage = attempt_rewrite_with_remediation(before_text, change)
         except RewriteRejected as e:
-            print(f"C7 Rewriter skipped change for {change.get('source_evidence_ref')}: {e}")
-            continue
+            print(f"C7 Rewriter skipped change for {change.get('source_evidence_ref')} after retries: {e}")
+            raise
 
         # Apply mutation into working copy
         _apply_change(working_resume, change["target_field"], after_text)

@@ -536,6 +536,9 @@ def _parse(payload: JDParseRequest) -> dict:
     llm_data = _extract_from_groq(raw_text)
 
     merged = _merge_results(rule_data, nlp_data, llm_data, section_data)
+    
+    from ai_resume_c2.intelligence.engine import run_jd_intelligence
+    detailed_model = run_jd_intelligence(raw_text)
 
     result = {
         "schema_version": "1.0.0",
@@ -553,6 +556,7 @@ def _parse(payload: JDParseRequest) -> dict:
         "preferred_qualifications": merged["preferred_qualifications"],
         "industry": merged["industry"],
         "keywords": merged["keywords"],
+        "detailed_model": detailed_model.model_dump()
     }
 
     validate_jd(result)

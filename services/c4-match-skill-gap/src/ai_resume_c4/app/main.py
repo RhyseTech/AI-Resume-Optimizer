@@ -5,7 +5,7 @@ import math
 import re
 from dataclasses import dataclass
 import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from ai_resume_c11.job_backend import enqueue, get_job as get_celery_job
@@ -18,7 +18,9 @@ try:
 except Exception:  # noqa: BLE001
     c11_settings = None  # type: ignore[assignment]
 
-app = FastAPI(title="AI Resume Optimizer C4 Match & Skill Gap", version="0.2.0")
+from ai_resume_ontology import get_engine
+
+app = FastAPI(title="AI Resume Optimizer C4 Match & Skill Gap", version="0.3.0")
 
 cors_origins = ["*"]
 if c11_settings is not None and hasattr(c11_settings, "get_cors_origins_list"):
@@ -40,31 +42,6 @@ class MatchRequest(BaseModel):
     jd_json: dict
 
 
-DEFAULT_ALIAS_MAP: dict[str, list[str]] = {
-    "kubernetes": ["k8s", "kube"],
-    "docker": ["containerization", "containers"],
-    "aws": ["amazon web services", "amazon aws", "ec2", "s3", "lambda"],
-    "gcp": ["google cloud platform", "google cloud"],
-    "azure": ["microsoft azure", "azure cloud"],
-    "spark": ["apache spark"],
-    "airflow": ["apache airflow"],
-    "python": ["py", "python3"],
-    "sql": ["structured query language"],
-    "postgresql": ["postgres"],
-    "javascript": ["js"],
-    "react": ["reactjs", "react.js"],
-    "node.js": ["node js", "nodejs"],
-    "tensorflow": ["tf"],
-    "pytorch": ["torch"],
-    "fastapi": ["fast api"],
-    "rest api": ["api development", "server-side api", "backend api"],
-    "backend development": ["server-side development", "backend engineering"],
-    "data engineering": ["etl", "data pipelines", "pipeline engineering"],
-    "machine learning": ["ml", "predictive modeling", "statistical learning"],
-    "nlp": ["natural language processing"],
-}
-
-
 def _clean_text(text: str) -> str:
     text = text.replace("\x00", " ")
     text = re.sub(r"[ \t]+", " ", text)
@@ -83,325 +60,179 @@ def _dedupe_keep_order(items: list[str]) -> list[str]:
     return out
 
 
-def _norm_skill(s: str) -> str:
-    s = _clean_text(s).lower()
-    s = re.sub(r"[\(\)\[\]\{\},;:/|]", " ", s)
-    s = re.sub(r"\s+", " ", s).strip()
-    return s
+# --- Extraction with Evidence ---
 
+@dataclass
+class ResumeSkillEvidence:
+    raw_name: str
+    normalized_id: str
+    location: Literal["experience", "skills", "summary"]
+    evidence_text: str
 
-def _all_text_from_resume(resume_json: dict) -> str:
-    parts: list[str] = []
-    for key in ["name", "email", "phone", "location", "summary"]:
-        val = resume_json.get(key)
-        if isinstance(val, str) and val.strip():
-            parts.append(val)
-
-    for key in ["skills", "education", "certifications", "projects", "organizations"]:
-        val = resume_json.get(key, [])
-        if isinstance(val, list):
-            parts.extend([str(x) for x in val if x])
-
-    exp = resume_json.get("experience", [])
-    if isinstance(exp, list):
-        for item in exp:
-            if isinstance(item, dict):
-                for v in item.values():
-                    if isinstance(v, str) and v.strip():
-                        parts.append(v)
-            elif isinstance(item, str):
-                parts.append(item)
-
+def _extract_resume_skills_with_evidence(resume_json: dict, jd_skills: list[JDSkillRequirement] = None) -> list[ResumeSkillEvidence]:
+    out = []
+    engine = get_engine()
+    
+    # 1. Experience & Projects (STRONG)
     sections = resume_json.get("sections", [])
     if isinstance(sections, list):
         for sec in sections:
-            if isinstance(sec, dict):
+            if not isinstance(sec, dict):
+                continue
+            sec_type = sec.get("type", "unknown")
+            if sec_type in ["experience", "projects", "employment", "work"]:
                 for entry in sec.get("entries", []):
                     if isinstance(entry, dict):
-                        txt = entry.get("text")
-                        if isinstance(txt, str) and txt.strip():
-                            parts.append(txt)
+                        # The text/bullets contain the evidence
+                        txt_list = []
+                        if entry.get("text"):
+                            txt_list.append(entry.get("text"))
+                        if isinstance(entry.get("bullets"), list):
+                            txt_list.extend(entry.get("bullets"))
+                            
+                        for txt in txt_list:
+                            if not isinstance(txt, str):
+                                continue
+                            # We can extract potential technologies from the text using a regex of all canonical/alias names.
+                            # For simplicity and speed, we check word boundaries.
+                            if not hasattr(engine, "_regex"):
+                                all_terms = []
+                                for node in engine.nodes.values():
+                                    all_terms.append(node.canonical_name)
+                                    all_terms.extend(node.aliases)
+                                engine._regex = re.compile(r'\b(' + "|".join([re.escape(t) for t in all_terms]) + r')\b', re.I)
+                                
+                            for match in engine._regex.finditer(txt):
+                                cleaned = match.group(1)
+                                res = engine.normalize_term(cleaned, context=txt)
+                                skill_id = res.skill_id if res.skill_id not in ["unknown", "ambiguous"] else cleaned.lower()
+                                out.append(ResumeSkillEvidence(
+                                    raw_name=cleaned,
+                                    normalized_id=skill_id,
+                                    location="experience",
+                                    evidence_text=txt.strip()
+                                ))
+                                
+                            if jd_skills:
+                                for jd_sk in jd_skills:
+                                    if re.search(r'\b' + re.escape(jd_sk.raw_name) + r'\b', txt, re.I):
+                                        out.append(ResumeSkillEvidence(
+                                            raw_name=jd_sk.raw_name,
+                                            normalized_id=jd_sk.normalized_id,
+                                            location="experience",
+                                            evidence_text=txt.strip()
+                                        ))
 
-    return _clean_text(" ".join(parts))
-
-
-def _all_text_from_jd(jd_json: dict) -> str:
-    parts: list[str] = []
-    for key in [
-        "job_title",
-        "title",
-        "company",
-        "location",
-        "experience",
-        "education",
-        "employment_type",
-        "industry",
-    ]:
-        val = jd_json.get(key)
-        if isinstance(val, str) and val.strip():
-            parts.append(val)
-
-    for key in [
-        "required_skills",
-        "preferred_skills",
-        "responsibilities",
-        "qualifications",
-        "preferred_qualifications",
-        "keywords",
-    ]:
-        val = jd_json.get(key, [])
-        if isinstance(val, list):
-            parts.extend([str(x) for x in val if x])
-
-    return _clean_text(" ".join(parts))
-
-
-def _parse_years(value: Any) -> float | None:
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    s = str(value).lower()
-    m = re.search(r"(\d+(?:\.\d+)?)", s)
-    if not m:
-        return None
-    return float(m.group(1))
-
-
-def _education_level_rank(value: Any) -> int:
-    s = _clean_text(str(value)).lower()
-    ranks = [
-        ("phd", 5),
-        ("doctor", 5),
-        ("master", 4),
-        ("mba", 4),
-        ("m.tech", 4),
-        ("mtech", 4),
-        ("bachelor", 3),
-        ("b.tech", 3),
-        ("btech", 3),
-        ("be", 3),
-        ("graduate", 2),
-        ("associate", 1),
-        ("high school", 0),
-    ]
-    for token, rank in ranks:
-        if token in s:
-            return rank
-    return 2 if s else 0
-
-
-def _extract_resume_skills(resume_json: dict) -> list[str]:
-    out = []
-    
-    # Primary: C1 extracted skills_inventory
+    # 2. Skills Inventory (WEAK)
     skills_inv = resume_json.get("skills_inventory", [])
     if isinstance(skills_inv, list):
         for item in skills_inv:
             if isinstance(item, dict):
                 name = item.get("name")
                 if isinstance(name, str) and name.strip():
-                    out.append(name.strip())
+                    name_cl = name.strip()
+                    res = engine.normalize_term(name_cl)
+                    skill_id = res.skill_id if res.skill_id not in ["unknown", "ambiguous"] else name_cl.lower()
+                    out.append(ResumeSkillEvidence(
+                        raw_name=name_cl,
+                        normalized_id=skill_id,
+                        location="skills",
+                        evidence_text=name_cl
+                    ))
                     
-    # Fallback: legacy skills array
+    # Legacy fallback
     skills = resume_json.get("skills", [])
     if isinstance(skills, list):
-        out.extend([str(x) for x in skills if x])
-
-    # Robust Fallback: Extract bounded chunks from all section text
-    # This catches skills like PySpark or Databricks that C1 missed,
-    # without causing false positives by preserving phrase boundaries.
-    sections = resume_json.get("sections", [])
-    if isinstance(sections, list):
-        for sec in sections:
-            if not isinstance(sec, dict):
-                continue
-            for entry in sec.get("entries", []):
-                if isinstance(entry, dict):
-                    txt = entry.get("text", "")
-                    if isinstance(txt, str):
-                        chunks = re.split(r"[,|;()/•\n\t]", txt)
-                        for chunk in chunks:
-                            cleaned = re.sub(r"^\s*-\s*", "", chunk).strip()
-                            if cleaned and 1 <= len(cleaned) <= 60:
-                                out.append(cleaned)
-
-    return _dedupe_keep_order([x.strip() for x in out if x.strip()])
+        for name in skills:
+            if isinstance(name, str) and name.strip():
+                name_cl = name.strip()
+                res = engine.normalize_term(name_cl)
+                skill_id = res.skill_id if res.skill_id not in ["unknown", "ambiguous"] else name_cl.lower()
+                out.append(ResumeSkillEvidence(
+                    raw_name=name_cl,
+                    normalized_id=skill_id,
+                    location="skills",
+                    evidence_text=name_cl
+                ))
+                    
+    return out
 
 
-def _extract_jd_skills(jd_json: dict) -> tuple[list[str], list[str]]:
-    required = jd_json.get("required_skills", []) or []
-    preferred = jd_json.get("preferred_skills", []) or []
+# --- JD Extraction ---
+
+@dataclass
+class JDSkillRequirement:
+    raw_name: str
+    normalized_id: str
+    is_required: bool
+
+def _extract_jd_skills(jd_json: dict) -> list[JDSkillRequirement]:
+    engine = get_engine()
+    out = []
     
-    def _get_text(item):
-        if isinstance(item, dict):
-            return str(item.get("name", item.get("text", "")))
-        return str(item)
-    
-    req = _dedupe_keep_order([_get_text(x) for x in required if _get_text(x)])
-    pref = _dedupe_keep_order([_get_text(x) for x in preferred if _get_text(x)])
-    return req, pref
+    for key, is_req in [("required_skills", True), ("preferred_skills", False)]:
+        items = jd_json.get(key, [])
+        for item in items:
+            name = ""
+            if isinstance(item, dict):
+                name = str(item.get("name", item.get("text", "")))
+            else:
+                name = str(item)
+            name = name.strip()
+            if name:
+                res = engine.normalize_term(name)
+                # We always add it, even if unknown, because the user explicitly wrote it in JD
+                skill_id = res.skill_id if res.skill_id not in ["unknown", "ambiguous"] else name.lower()
+                out.append(JDSkillRequirement(raw_name=name, normalized_id=skill_id, is_required=is_req))
+                
+    return out
 
 
-def _load_alias_map() -> dict[str, list[str]]:
-    try:
-        from pathlib import Path
-        import yaml  # type: ignore[import]
-
-        for candidate in [
-            Path("skill_aliases.yaml"),
-            Path("config/skill_aliases.yaml"),
-            Path("src/ai_resume_c4/skill_aliases.yaml"),
-        ]:
-            if candidate.exists():
-                data = yaml.safe_load(candidate.read_text(encoding="utf-8")) or {}
-                if isinstance(data, dict):
-                    normalized: dict[str, list[str]] = {}
-                    for k, v in data.items():
-                        if isinstance(v, list):
-                            normalized[str(k).lower()] = [str(x).lower() for x in v if x]
-                    return normalized
-    except Exception:  # noqa: BLE001
-        pass
-    return DEFAULT_ALIAS_MAP
-
-
-ALIAS_MAP = _load_alias_map()
-
-
-def _alias_candidates(skill: str) -> list[str]:
-    k = _norm_skill(skill)
-    aliases = ALIAS_MAP.get(k, [])
-    reverse = [canon for canon, vals in ALIAS_MAP.items() if k in vals]
-    return _dedupe_keep_order([k] + aliases + reverse)
-
-
-def _exact_match(skill: str, resume_skills: list[str]) -> float:
-    skill_n = _norm_skill(skill)
-    if not skill_n:
-        return 0.0
-    for rs in resume_skills:
-        if _norm_skill(rs) == skill_n:
-            return 1.0
-    return 0.0
-
-
-def _alias_match(skill: str, resume_skills: list[str]) -> float:
-    aliases = _alias_candidates(skill)
-    if not aliases:
-        return 0.0
-    for rs in resume_skills:
-        rs_n = _norm_skill(rs)
-        if rs_n in aliases:
-            return 1.0
-    return 0.0
-
+# --- Semantic Engine (For Responsibilities) ---
 
 def _semantic_model():
     try:
         from sentence_transformers import SentenceTransformer  # type: ignore[import]
-
         return SentenceTransformer("all-MiniLM-L6-v2")
     except Exception:
         return None
 
-
 _SEM_MODEL = None
 
-
-def _semantic_match(skill: str, resume_text: str) -> float:
+def _semantic_match_sentences(query: str, sentences: list[str]) -> tuple[float, str | None]:
     global _SEM_MODEL
     if _SEM_MODEL is None:
         _SEM_MODEL = _semantic_model()
-    if _SEM_MODEL is None:
-        return 0.0
+    if _SEM_MODEL is None or not sentences:
+        return 0.0, None
     try:
         import numpy as np  # type: ignore[import]
-
         model = _SEM_MODEL
-        skill_emb = model.encode([skill], convert_to_numpy=True, normalize_embeddings=True)[0]
-        text_chunks = [resume_text[i : i + 800] for i in range(0, len(resume_text), 800)] or [resume_text]
-        chunk_embs = model.encode(text_chunks, convert_to_numpy=True, normalize_embeddings=True)
-        sims = np.dot(chunk_embs, skill_emb)
-        return float(max(0.0, min(1.0, float(np.max(sims)))))
+        q_emb = model.encode([query], convert_to_numpy=True, normalize_embeddings=True)[0]
+        s_embs = model.encode(sentences, convert_to_numpy=True, normalize_embeddings=True)
+        sims = np.dot(s_embs, q_emb)
+        best_idx = np.argmax(sims)
+        return float(max(0.0, min(1.0, float(sims[best_idx])))), sentences[best_idx]
     except Exception:
-        return 0.0
+        return 0.0, None
 
 
-def _skill_confidence(skill: str, resume_skills: list[str], resume_text: str) -> dict:
-    exact = _exact_match(skill, resume_skills)
-    alias = _alias_match(skill, resume_skills)
-    semantic = _semantic_match(skill, resume_text)
-
-    if exact > 0.0:
-        confidence = 1.0
-    elif alias > 0.0:
-        confidence = 1.0
-    else:
-        confidence = semantic
-    confidence = max(0.0, min(1.0, confidence))
-
-    if confidence >= 0.85:
-        status = "present"
-    elif confidence >= 0.65:
-        status = "partial"
-    elif confidence >= 0.40:
-        status = "weak"
-    else:
-        status = "missing"
-
-    evidence = {
-        "exact": bool(exact),
-        "alias": bool(alias),
-        "semantic": round(semantic, 4),
-    }
-
-    return {
-        "skill": skill,
-        "confidence": round(confidence, 4),
-        "status": status,
-        "evidence": evidence,
-    }
+def _get_resume_sentences(resume_json: dict) -> list[str]:
+    parts = []
+    sections = resume_json.get("sections", [])
+    if isinstance(sections, list):
+        for sec in sections:
+            if isinstance(sec, dict):
+                for entry in sec.get("entries", []):
+                    if isinstance(entry, dict):
+                        if isinstance(entry.get("text"), str):
+                            parts.append(entry.get("text"))
+                        if isinstance(entry.get("bullets"), list):
+                            parts.extend([str(b) for b in entry.get("bullets") if b])
+    return parts
 
 
-def _parse_date(date_str: str | None, current_date: datetime.date) -> datetime.date | None:
-    if not date_str:
-        return None
-    s = str(date_str).strip().lower()
-    if s in ["present", "current", "now", "till date", "to date"]:
-        return current_date
-        
-    m_ym = re.match(r"^(\d{4})[-/](0[1-9]|1[0-2])$", s)
-    if m_ym:
-        return datetime.date(int(m_ym.group(1)), int(m_ym.group(2)), 1)
-        
-    months = {
-        "jan": 1, "january": 1,
-        "feb": 2, "february": 2,
-        "mar": 3, "march": 3,
-        "apr": 4, "april": 4,
-        "may": 5,
-        "jun": 6, "june": 6,
-        "jul": 7, "july": 7,
-        "aug": 8, "august": 8,
-        "sep": 9, "sept": 9, "september": 9,
-        "oct": 10, "october": 10,
-        "nov": 11, "november": 11,
-        "dec": 12, "december": 12
-    }
-    m_my = re.match(r"^([a-z]+)[,\s]+(\d{4})$", s)
-    if m_my:
-        m_name = m_my.group(1)
-        y = int(m_my.group(2))
-        if m_name in months:
-            return datetime.date(y, months[m_name], 1)
-            
-    m_y = re.match(r"^(\d{4})$", s)
-    if m_y:
-        return datetime.date(int(m_y.group(1)), 1, 1)
-
-    return None
-
+# --- Experience ---
 
 def _parse_experience_years(value: Any) -> float | None:
     if value is None:
@@ -416,254 +247,250 @@ def _parse_experience_years(value: Any) -> float | None:
         return (float(ranges[0]) + float(ranges[1])) / 2.0
     return float(ranges[0])
 
+def _parse_date(date_str: str | None, current_date: datetime.date) -> datetime.date | None:
+    if not date_str:
+        return None
+    s = str(date_str).strip().lower()
+    if s in ["present", "current", "now", "till date", "to date"]:
+        return current_date
+    m_ym = re.match(r"^(\d{4})[-/](0[1-9]|1[0-2])$", s)
+    if m_ym:
+        return datetime.date(int(m_ym.group(1)), int(m_ym.group(2)), 1)
+    months = {
+        "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+        "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+        "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
+        "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12
+    }
+    m_my = re.match(r"^([a-z]+)[,\s]+(\d{4})$", s)
+    if m_my:
+        m_name = m_my.group(1)
+        y = int(m_my.group(2))
+        if m_name in months:
+            return datetime.date(y, months[m_name], 1)
+    m_y = re.match(r"^(\d{4})$", s)
+    if m_y:
+        return datetime.date(int(m_y.group(1)), 1, 1)
+    return None
 
 def _extract_resume_experience_years(resume_json: dict, current_date: datetime.date | None = None) -> float | None:
     if current_date is None:
-        import datetime
         current_date = datetime.date.today()
-        
     intervals: list[tuple[datetime.date, datetime.date]] = []
-    
     sections = resume_json.get("sections", [])
     if isinstance(sections, list):
         for sec in sections:
             if isinstance(sec, dict) and sec.get("type") == "experience":
                 for entry in sec.get("entries", []):
                     if isinstance(entry, dict):
-                        start_str = entry.get("start_date")
-                        end_str = entry.get("end_date")
-                        
-                        start_d = _parse_date(start_str, current_date)
-                        end_d = _parse_date(end_str, current_date)
-                        
-                        # Missing dates -> IGNORED
-                        if not start_d or not end_d:
+                        start_d = _parse_date(entry.get("start_date"), current_date)
+                        end_d = _parse_date(entry.get("end_date"), current_date)
+                        if not start_d or not end_d or start_d > end_d or start_d > current_date:
                             continue
-                            
-                        # start > end -> REJECTED
-                        if start_d > end_d:
-                            continue
-                            
-                        # Future start date -> REJECTED
-                        if start_d > current_date:
-                            continue
-                            
-                        # Future end date -> CLAMPED
                         if end_d > current_date:
                             end_d = current_date
-                            
                         intervals.append((start_d, end_d))
-                        
     if intervals:
         intervals.sort(key=lambda x: x[0])
         merged = [intervals[0]]
         for current in intervals[1:]:
             prev = merged[-1]
             if current[0] <= prev[1]:
-                # Overlap -> MERGE
                 merged[-1] = (prev[0], max(prev[1], current[1]))
             else:
                 merged.append(current)
-                
         total_days = sum((end - start).days for start, end in merged)
         return round(total_days / 365.25, 2)
         
-    # Legacy fallback for older payloads missing structured dates
-    candidates: list[float] = []
-    for key in ["experience_years", "years_of_experience", "total_experience"]:
-        val = resume_json.get(key)
-        num = _parse_experience_years(val)
-        if num is not None:
-            candidates.append(num)
+    if "experience_years" in resume_json:
+        try:
+            return float(resume_json["experience_years"])
+        except (ValueError, TypeError):
+            pass
+            
+    return None
 
-    exp = resume_json.get("experience", [])
-    if isinstance(exp, list):
-        for item in exp:
-            if isinstance(item, dict):
-                for k in ["duration", "years", "experience"]:
-                    num = _parse_experience_years(item.get(k))
-                    if num is not None:
-                        candidates.append(num)
-
-    return max(candidates) if candidates else None
-
-
-def _experience_score(resume_json: dict, jd_json: dict) -> tuple[float, str | None]:
-    import datetime
+def _experience_score(resume_json: dict, jd_json: dict) -> dict:
     current_date = datetime.date.today()
-    resume_years = _extract_resume_experience_years(resume_json, current_date)
+    actual_years = _extract_resume_experience_years(resume_json, current_date)
+    
     required_years = None
     for key in ["experience_years", "experience", "min_experience_years", "minimum_experience"]:
         required_years = _parse_experience_years(jd_json.get(key))
         if required_years is not None:
             break
-
+            
     if required_years is None:
-        return 1.0, None
-    if resume_years is None:
-        return 0.0, f"Resume experience not found for required {required_years:g} years"
-
-    score = min(resume_years / max(required_years, 0.1), 1.0)
-    return max(0.0, min(1.0, score)), None
-
-
-def _education_score(resume_json: dict, jd_json: dict) -> tuple[float, str | None]:
-    resume_edu = resume_json.get("education", [])
-    jd_edu = jd_json.get("education")
-
-    resume_rank = 0
-    if isinstance(resume_edu, list) and resume_edu:
-        resume_rank = max(_education_level_rank(x) for x in resume_edu)
-    elif isinstance(resume_edu, str):
-        resume_rank = _education_level_rank(resume_edu)
-
-    required_rank = _education_level_rank(jd_edu)
-    if required_rank == 0:
-        return 1.0, None
-    if resume_rank == 0:
-        return 0.0, "Resume education not found"
-
-    score = min(resume_rank / required_rank, 1.0)
-    return max(0.0, min(1.0, score)), None
-
-
-def _overall_component_breakdown(skill_score: float, semantic_score: float, experience_score: float, education_score: float) -> dict:
+        required_years = 0.0
+    if actual_years is None:
+        actual_years = 0.0
+        
+    if required_years == 0:
+        status = "✅"
+    elif actual_years >= required_years:
+        status = "✅"
+    elif actual_years >= required_years * 0.7:
+        status = "⚠️"
+    else:
+        status = "❌"
+        
     return {
-        "skill_weight": 0.35,
-        "semantic_weight": 0.35,
-        "experience_weight": 0.20,
-        "education_weight": 0.10,
-        "skill_score": round(skill_score * 100, 2),
-        "semantic_score": round(semantic_score * 100, 2),
-        "experience_score": round(experience_score * 100, 2),
-        "education_score": round(education_score * 100, 2),
+        "required_years": required_years,
+        "actual_years": actual_years,
+        "status": status,
+        "score": 1.0 if required_years == 0 else min(actual_years / required_years, 1.0)
     }
 
+# --- Match Logic ---
 
 def _match(payload: MatchRequest) -> dict:
     resume_json = payload.resume_json or {}
     jd_json = payload.jd_json or {}
+    engine = get_engine()
 
-    resume_text = _all_text_from_resume(resume_json)
-    jd_text = _all_text_from_jd(jd_json)
+    jd_skills = _extract_jd_skills(jd_json)
+    resume_skills_ev = _extract_resume_skills_with_evidence(resume_json, jd_skills)
+    resume_sentences = _get_resume_sentences(resume_json)
 
-    jd_required, jd_preferred = _extract_jd_skills(jd_json)
-    resume_skills = _extract_resume_skills(resume_json)
-    skill_pool = _dedupe_keep_order(jd_required + jd_preferred)
-
-    skill_gap: list[dict] = []
-    present_required = 0
-    present_preferred = 0
-    partial_or_weak_required = 0
-
-    for skill in skill_pool:
-        res = _skill_confidence(skill, resume_skills, resume_text)
-        is_required = skill in jd_required
-        if is_required and res["status"] == "present":
-            present_required += 1
-        if (not is_required) and res["status"] == "present":
-            present_preferred += 1
-        if is_required and res["status"] in {"partial", "weak"}:
-            partial_or_weak_required += 1
-
-        skill_gap.append(
-            {
-                "skill": skill,
-                "required": is_required,
-                "confidence": res["confidence"],
-                "status": res["status"],
-                "classification": res["status"].title(),
-                "evidence": res["evidence"],
-            }
-        )
-
-    required_total = max(1, len(jd_required))
-    preferred_total = max(1, len(jd_preferred))
-
-    required_coverage = present_required / required_total
-    preferred_coverage = present_preferred / preferred_total if jd_preferred else 1.0
-
-    # Calculate weighted skill score based on confidence
-    req_weighted_sum = sum(x["confidence"] * 1.0 for x in skill_gap if x["required"])
-    pref_weighted_sum = sum(x["confidence"] * 0.5 for x in skill_gap if not x["required"])
+    # Output Categories
+    required_out = []
+    preferred_out = []
     
-    req_total_weight = len(jd_required) * 1.0
-    pref_total_weight = len(jd_preferred) * 0.5
-    total_weight = req_total_weight + pref_total_weight
+    total_req_points = 0.0
+    earned_req_points = 0.0
+    total_pref_points = 0.0
+    earned_pref_points = 0.0
+
+    # 1. Match Skills
+    for jd_sk in jd_skills:
+        best_rel = "MISSING"
+        best_ev_strength = "NONE"
+        best_evidence_text = None
+        best_conf = 0.0
+        
+        # Rank relationships: EXACT > ALIAS > CHILD > RELATED > MISSING
+        rel_rank = {"EXACT": 4, "ALIAS": 4, "CHILD": 3, "RELATED": 2, "MISSING": 0, "UNKNOWN": 0}
+        
+        for res_sk in resume_skills_ev:
+            if jd_sk.normalized_id == res_sk.normalized_id:
+                rel = "EXACT"
+            else:
+                match_result = engine.compare_skills(res_sk.normalized_id, jd_sk.normalized_id)
+                rel = match_result.relationship
+                
+            if rel_rank.get(rel, 0) > rel_rank.get(best_rel, 0):
+                best_rel = rel
+                
+            if rel in ["EXACT", "ALIAS", "CHILD", "RELATED"]:
+                ev_str = "STRONG" if res_sk.location == "experience" else "WEAK"
+                if best_ev_strength == "NONE" or (ev_str == "STRONG" and best_ev_strength == "WEAK"):
+                    best_ev_strength = ev_str
+                    best_evidence_text = res_sk.evidence_text
+                    
+        # Calculate Skill Score component based on sensitivity requirements
+        # Keyword stuffing (WEAK) should yield a fraction.
+        # Strong evidence yields full weight.
+        skill_score = 0.0
+        if best_rel in ["EXACT", "ALIAS"]:
+            skill_score = 1.0 if best_ev_strength == "STRONG" else 0.3
+        elif best_rel == "CHILD":
+            skill_score = 0.9 if best_ev_strength == "STRONG" else 0.25
+        elif best_rel == "RELATED":
+            skill_score = 0.5 if best_ev_strength == "STRONG" else 0.1
+            
+        icon = "❌"
+        if skill_score > 0.7:
+            icon = "✅"
+        elif skill_score > 0:
+            icon = "⚠️"
+            
+        out_obj = {
+            "name": jd_sk.raw_name,
+            "relationship": f"{icon} {best_rel.title()}" if best_rel != "MISSING" else f"{icon} Missing",
+            "evidence": best_ev_strength,
+            "evidence_text": best_evidence_text,
+            "score_contribution": skill_score
+        }
+        
+        if jd_sk.is_required:
+            required_out.append(out_obj)
+            total_req_points += 1.0
+            earned_req_points += skill_score
+        else:
+            preferred_out.append(out_obj)
+            total_pref_points += 1.0
+            earned_pref_points += skill_score
+
+    # 2. Match Responsibilities
+    resp_out = []
+    jd_resp = jd_json.get("responsibilities", [])
+    earned_resp_points = 0.0
+    total_resp_points = 0.0
     
-    if total_weight > 0:
-        skill_score = (req_weighted_sum + pref_weighted_sum) / total_weight
-    else:
-        skill_score = 1.0
+    for r in jd_resp:
+        r_text = ""
+        if isinstance(r, dict):
+            r_text = f"{r.get('action', '')} {r.get('object', '')}".strip()
+        else:
+            r_text = str(r)
+            
+        if not r_text:
+            continue
+            
+        total_resp_points += 1.0
+        sim, best_sent = _semantic_match_sentences(r_text, resume_sentences)
+        
+        if sim >= 0.75:
+            status = "✅ Strong"
+            pts = 1.0
+        elif sim >= 0.60:
+            status = "⚠️ Partial"
+            pts = 0.5
+        else:
+            status = "❌ Missing"
+            pts = 0.0
+            
+        earned_resp_points += pts
+        resp_out.append({
+            "description": r_text,
+            "match": status,
+            "evidence": best_sent if pts > 0 else None
+        })
 
-    semantic_score = _semantic_match(jd_text, resume_text) if jd_text and resume_text else 0.0
-    experience_score, experience_issue = _experience_score(resume_json, jd_json)
-    education_score, education_issue = _education_score(resume_json, jd_json)
-
-    component_breakdown = _overall_component_breakdown(skill_score, semantic_score, experience_score, education_score)
-
-    jd_match_score = (
-        0.35 * skill_score
-        + 0.35 * semantic_score
-        + 0.20 * experience_score
-        + 0.10 * education_score
-    )
-
-    suggestions: list[str] = []
-    missing_required = [x["skill"] for x in skill_gap if x["required"] and x["status"] == "missing"]
-    partial_required = [x["skill"] for x in skill_gap if x["required"] and x["status"] == "partial"]
-    weak_required = [x["skill"] for x in skill_gap if x["required"] and x["status"] == "weak"]
-
-    if missing_required:
-        suggestions.append(f"Add truthful evidence for: {', '.join(missing_required[:8])}.")
-    if partial_required:
-        suggestions.append(f"Strengthen wording for: {', '.join(partial_required[:8])}.")
-    if weak_required:
-        suggestions.append(f"Surface hard evidence for: {', '.join(weak_required[:8])}.")
-    if experience_issue:
-        suggestions.append(experience_issue)
-    if education_issue:
-        suggestions.append(education_issue)
-    if semantic_score < 0.5 and jd_text:
-        suggestions.append("Align resume phrasing more closely with the job description language.")
+    # 3. Match Experience
+    exp_match = _experience_score(resume_json, jd_json)
+    
+    # 4. Final Aggregation
+    req_score = earned_req_points / total_req_points if total_req_points > 0 else 1.0
+    pref_score = earned_pref_points / total_pref_points if total_pref_points > 0 else 1.0
+    resp_score = earned_resp_points / total_resp_points if total_resp_points > 0 else 1.0
+    exp_score = exp_match["score"]
+    
+    # Weights for the final scalar (JD MATCH 82)
+    # Required: 45%, Preferred: 15%, Resp: 25%, Exp: 15%
+    final_score = (req_score * 0.45) + (pref_score * 0.15) + (resp_score * 0.25) + (exp_score * 0.15)
 
     return {
-        "jd_match_score": round(jd_match_score * 100, 2),
-        "component_breakdown": {
-            **component_breakdown,
-            "required_skill_coverage": round(required_coverage * 100, 2),
-            "preferred_skill_coverage": round(preferred_coverage * 100, 2),
-            "semantic_similarity": round(semantic_score * 100, 2),
-            "missing_required_skills": missing_required,
-            "partial_required_skills": partial_required,
-            "weak_required_skills": weak_required,
-        },
-        "skill_gap": skill_gap,
-        "suggestions": suggestions,
-        "matched_required_count": present_required,
-        "total_required_count": len(jd_required),
-        "matched_preferred_count": present_preferred,
-        "total_preferred_count": len(jd_preferred),
+        "jd_match_score": round(final_score * 100),
+        "required_skills": required_out,
+        "preferred_skills": preferred_out,
+        "responsibilities": resp_out,
+        "experience": exp_match
     }
-
 
 def run_match(payload: dict) -> dict:
     return _match(MatchRequest.model_validate(payload))
 
-
 _score = _match
-
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"service": "c4-match-skill-gap", "status": "ok"}
 
-
 @app.post("/api/v1/analyses/{analysis_id}/jd-match", status_code=202)
 def jd_match(analysis_id: UUID, payload: MatchRequest) -> dict:
     job_id = enqueue("ai_resume_c4.app.main:run_match", payload.model_dump(mode="json"))
     return {"job_id": job_id, "status": "queued", "analysis_id": str(analysis_id)}
-
 
 @app.get("/api/v1/jobs/{job_id}")
 def get_job(job_id: UUID) -> dict:

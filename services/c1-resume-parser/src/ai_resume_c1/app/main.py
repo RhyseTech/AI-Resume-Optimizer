@@ -268,7 +268,7 @@ def _detect_sections_fallback(raw_text: str) -> tuple[list[dict], float]:
             }],
         })
         
-    extraction_ok = bool(raw_text)
+    extraction_ok = bool(raw_text.strip())
     section_types = {s["type"] for s in sections}
     section_coverage = len(section_types & {"experience", "education", "skills"}) / 3
     confidence = round((0.6 if extraction_ok else 0.1) + 0.3 * section_coverage, 3)
@@ -498,10 +498,12 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
             "source_span": _create_span(start, end, [skill])
         })
         
-    contact_info = merged.get("contact_info") or {}
+    contact_info = merged.get("contact_info")
+    if not isinstance(contact_info, dict):
+        contact_info = {}
     
     # Calculate confidence based on extracted sections
-    extraction_ok = bool(raw_text)
+    extraction_ok = bool(raw_text.strip())
     section_types = {s["type"] for s in sections}
     section_coverage = len(section_types & {"experience", "education", "skills"}) / 3
     confidence = round((0.6 if extraction_ok else 0.1) + 0.3 * section_coverage, 3)
@@ -668,9 +670,16 @@ def _parse(
     user_id: str | None = None,
 ) -> dict:
     raw_text, layout_flags = _extract_text(filename, content)
-    text = raw_text or "[No text extracted; manual review required]"
-
-    sections, parse_confidence, contact_info, skills_inventory = _detect_sections(text)
+    
+    if not raw_text.strip():
+        parse_confidence = 0.1
+        sections = [{"type": "summary", "entries": [{"entry_id": "summary-0", "text": "[No text extracted; manual review required]", "source_span": {"span_id": "span-0", "start": 0, "end": 43, "text": "[No text extracted; manual review required]"}}]}]
+        contact_info = {}
+        skills_inventory = []
+        text = "[No text extracted; manual review required]"
+    else:
+        text = raw_text
+        sections, parse_confidence, contact_info, skills_inventory = _detect_sections(text)
 
     # --- Offline Fallback Extraction ---
     if contact_info is None or skills_inventory is None:

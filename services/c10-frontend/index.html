@@ -198,6 +198,34 @@
       .version-row {
         display: flex; align-items: center; gap: 12px; padding: 12px 16px;
         border: 1px solid var(--border); border-radius: var(--radius-sm);
+      }
+      
+      /* ── One-Page ATS Report Modal ──────────────────────────────────── */
+      #reportModal {
+        position: fixed; inset: 0; background: rgba(13,15,26,0.95); backdrop-filter: blur(12px);
+        z-index: 1000; overflow-y: auto; display: none; padding: 40px 24px;
+      }
+      #reportModal.open { display: block; animation: fadeUp .3s ease both; }
+      .report-container {
+        max-width: 900px; margin: 0 auto; background: var(--surface);
+        border: 1px solid var(--border); border-radius: var(--radius);
+        padding: 40px; box-shadow: 0 12px 48px rgba(0,0,0,0.4);
+      }
+      .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 32px; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
+      .report-header h2 { font-size: 2rem; background: linear-gradient(135deg, #e8eaf6, #a5b4fc); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 8px; }
+      .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 32px; }
+      @media (max-width: 768px) { .report-grid { grid-template-columns: 1fr; } }
+      .report-box { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 24px; }
+      .report-box h3 { font-size: 1.1rem; margin-bottom: 16px; color: var(--accent); }
+      .score-row { display: flex; justify-content: space-between; margin-bottom: 12px; font-size: .9rem; border-bottom: 1px dashed rgba(255,255,255,0.05); padding-bottom: 8px; }
+      .score-row:last-child { border: none; padding-bottom: 0; margin-bottom: 0; }
+      .score-val { font-weight: 700; }
+      .factors-list { list-style: none; padding: 0; margin: 0; }
+      .factors-list li { font-size: .85rem; padding: 12px; background: rgba(255,255,255,0.03); border-radius: 6px; margin-bottom: 8px; line-height: 1.5; }
+      .factors-list li strong { display: block; color: var(--text); margin-bottom: 4px; }
+      .factors-list li span { color: var(--muted); font-size: .75rem; }
+      .waterfall-alert { padding: 16px; border-radius: 8px; background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.3); color: var(--danger); margin-bottom: 24px; font-size: .9rem; display: none; }
+
         margin-bottom: 10px; background: var(--bg2); font-size: .87rem;
         transition: border-color .2s;
       }
@@ -690,6 +718,16 @@
         grid.appendChild(c);
       });
 
+      // Add One-Page Report button
+      if (STATE.atsResult?.detailed_report) {
+        const rBtn = document.createElement('button');
+        rBtn.className = 'btn btn-primary';
+        rBtn.style.marginTop = '16px';
+        rBtn.innerText = '📄 View Full ATS Report';
+        rBtn.onclick = () => openReportModal(STATE.atsResult.detailed_report);
+        grid.appendChild(rBtn);
+      }
+
       // Skill gap table
       const gaps = STATE.matchResult?.skill_gap;
       if (gaps && gaps.length) {
@@ -748,6 +786,7 @@
           jd_json: STATE.jdJson || null,
           original_ats_score: STATE.atsResult?.ats_score ?? 0,
           original_jd_match_score: STATE.matchResult?.jd_match_score ?? 0,
+          original_detailed_report: STATE.atsResult?.detailed_report ?? null,
           rewrite_job_id: q.job_id,
         };
         const report = await apiFetch(
@@ -836,6 +875,16 @@
             <div class="score-value ${cl}">${p.val.toFixed(1)}%</div>${deltaHtml}`;
           grid.appendChild(c);
         });
+
+        if (report.after?.detailed_report) {
+           const rBtn = document.createElement('button');
+           rBtn.className = 'btn btn-primary';
+           rBtn.style.marginTop = '16px';
+           rBtn.style.gridColumn = '1 / -1';
+           rBtn.innerText = '📄 View Final ATS Report (After Rewrite)';
+           rBtn.onclick = () => openReportModal(report.after.detailed_report);
+           grid.appendChild(rBtn);
+        }
 
         // Token usage
         const tu = result.token_usage;
@@ -950,6 +999,160 @@
       return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
     function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  One-Page ATS Report Logic
+    // ══════════════════════════════════════════════════════════════════════
+    function openReportModal(report) {
+      if (!report) return;
+      const modal = document.getElementById('reportModal');
+      
+      document.getElementById('rm-final').innerText = report.final_score ? Math.round(report.final_score) : '--';
+      document.getElementById('rm-grade').innerText = report.grade || '--';
+      
+      // Waterfall
+      const wfAlert = document.getElementById('rm-waterfall-alert');
+      const constraints = report.constraints || [];
+      if (constraints.length > 0) {
+        wfAlert.style.display = 'block';
+        wfAlert.innerHTML = `<strong>Constraints Applied:</strong><ul>${constraints.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`;
+      } else {
+        wfAlert.style.display = 'none';
+      }
+      
+      // Resume Quality
+      const rq = report.resume_quality;
+      document.getElementById('rm-rq-score').innerText = Math.round(rq.score);
+      document.getElementById('rm-rq-parse').innerText = Math.round(rq.components.parseability.score);
+      document.getElementById('rm-rq-ess').innerText = Math.round(rq.components.ats_essentials.score);
+      document.getElementById('rm-rq-cont').innerText = Math.round(rq.components.content_quality.score);
+      document.getElementById('rm-rq-rec').innerText = Math.round(rq.components.recruiter_signals.score);
+      
+      // Job Fit
+      const jf = report.job_fit;
+      if (jf && jf.is_applicable) {
+        document.getElementById('rm-jf-score').innerText = Math.round(jf.score);
+        document.getElementById('rm-jf-req').innerText = Math.round(jf.components.required_skills.score);
+        document.getElementById('rm-jf-pref').innerText = Math.round(jf.components.preferred_skills.score);
+        document.getElementById('rm-jf-resps').innerText = Math.round(jf.components.responsibilities.score);
+        document.getElementById('rm-jf-exp').innerText = Math.round(jf.components.experience.score);
+        document.getElementById('rm-jf-role').innerText = Math.round(jf.components.role_alignment.score);
+        document.getElementById('rm-jd-match-container').style.display = 'block';
+      } else {
+        document.getElementById('rm-jf-score').innerText = 'N/A';
+        document.getElementById('rm-jf-req').innerText = '-';
+        document.getElementById('rm-jf-pref').innerText = '-';
+        document.getElementById('rm-jf-resps').innerText = '-';
+        document.getElementById('rm-jf-exp').innerText = '-';
+        document.getElementById('rm-jf-role').innerText = '-';
+        document.getElementById('rm-jd-match-container').style.display = 'none';
+      }
+      
+      // JD Match
+      function renderSkill(s) {
+        const namePad = esc(s.name || '').padEnd(25, ' ');
+        return `<div style="font-family: monospace; white-space: pre;">${namePad} ${esc(s.relationship || '')}</div>`;
+      }
+      
+      const req = report.required_requirements || {matched:[], partial:[], missing:[]};
+      const reqHtml = [...req.matched, ...req.partial, ...req.missing].map(renderSkill).join('');
+      document.getElementById('rm-req-skills').innerHTML = reqHtml || '<div style="color:var(--muted);font-size:.85rem">None</div>';
+      
+      const pref = report.preferred_requirements || {matched:[], partial:[], missing:[]};
+      const prefHtml = [...pref.matched, ...pref.partial, ...pref.missing].map(renderSkill).join('');
+      document.getElementById('rm-pref-skills').innerHTML = prefHtml || '<div style="color:var(--muted);font-size:.85rem">None</div>';
+      
+      // Findings
+      const strList = document.getElementById('rm-strengths');
+      strList.innerHTML = (report.top_strengths || []).map(s => `<li>${esc(s.description)}</li>`).join('');
+      
+      const gapList = document.getElementById('rm-gaps');
+      gapList.innerHTML = (report.top_gaps || []).map(g => `<li>${esc(g.description)}</li>`).join('');
+      
+      const actionList = document.getElementById('rm-actions');
+      actionList.innerHTML = (report.priority_actions || []).map(a => `<li>${esc(a)}</li>`).join('');
+      
+      modal.classList.add('open');
+    }
+
+    function closeReportModal() {
+      document.getElementById('reportModal').classList.remove('open');
+    }
     </script>
+    
+    <!-- One Page ATS Report Modal -->
+    <div id="reportModal">
+      <div class="report-container">
+        
+        <!-- ATS RESUME SCORE -->
+        <div class="report-box" style="text-align: center; margin-bottom: 24px; padding: 32px;">
+          <div style="font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing:.1em; margin-bottom: 8px;">ATS RESUME SCORE</div>
+          <div style="font-size: 3.5rem; font-weight: 800; line-height: 1; color: var(--text);"><span id="rm-final">--</span> <span style="font-size: 1.5rem; color: var(--muted)">/ 100</span></div>
+          <div id="rm-grade" style="font-size: 1.2rem; font-weight: 700; color: var(--accent); margin-top: 8px; margin-bottom: 24px; text-transform: uppercase; letter-spacing: .05em;">--</div>
+          
+          <div style="display: flex; justify-content: center; gap: 48px; font-size: 1.1rem; color: var(--text);">
+            <div>Resume Quality <strong id="rm-rq-score" style="color: var(--accent2)">--</strong></div>
+            <div>Job Fit <strong id="rm-jf-score" style="color: var(--accent2)">--</strong></div>
+          </div>
+        </div>
+        
+        <div id="rm-waterfall-alert" class="waterfall-alert"></div>
+        
+        <!-- SCORE BREAKDOWN -->
+        <div class="report-box" style="margin-bottom: 24px;">
+          <h3 style="border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; color: var(--muted); font-size: .85rem; letter-spacing: .1em; text-transform: uppercase;">SCORE BREAKDOWN</h3>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 48px;">
+            <div>
+              <div class="score-row"><span>Parseability</span><span id="rm-rq-parse" class="score-val">--</span></div>
+              <div class="score-row"><span>ATS Essentials</span><span id="rm-rq-ess" class="score-val">--</span></div>
+              <div class="score-row"><span>Content Quality</span><span id="rm-rq-cont" class="score-val">--</span></div>
+              <div class="score-row"><span>Recruiter Signals</span><span id="rm-rq-rec" class="score-val">--</span></div>
+            </div>
+            <div>
+              <div class="score-row"><span>Required JD Match</span><span id="rm-jf-req" class="score-val">--</span></div>
+              <div class="score-row"><span>Preferred Match</span><span id="rm-jf-pref" class="score-val">--</span></div>
+              <div class="score-row"><span>Responsibilities</span><span id="rm-jf-resps" class="score-val">--</span></div>
+              <div class="score-row"><span>Experience</span><span id="rm-jf-exp" class="score-val">--</span></div>
+              <div class="score-row"><span>Role Alignment</span><span id="rm-jf-role" class="score-val">--</span></div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- JD MATCH -->
+        <div class="report-box" id="rm-jd-match-container" style="margin-bottom: 24px;">
+          <h3 style="border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; color: var(--muted); font-size: .85rem; letter-spacing: .1em; text-transform: uppercase;">JD MATCH</h3>
+          
+          <div style="margin-bottom: 8px; font-weight: 600; font-size: .9rem;">Required:</div>
+          <div id="rm-req-skills" style="margin-bottom: 20px; font-size: .9rem; background: rgba(0,0,0,0.1); padding: 12px; border-radius: 6px;"></div>
+          
+          <div style="margin-bottom: 8px; font-weight: 600; font-size: .9rem;">Preferred:</div>
+          <div id="rm-pref-skills" style="font-size: .9rem; background: rgba(0,0,0,0.1); padding: 12px; border-radius: 6px;"></div>
+        </div>
+
+        <!-- STRENGTHS, GAPS, ACTIONS -->
+        <div class="report-box" style="margin-bottom: 24px;">
+          <h3 style="border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; color: var(--muted); font-size: .85rem; letter-spacing: .1em; text-transform: uppercase;">KEY FINDINGS</h3>
+          
+          <div style="margin-bottom: 20px;">
+            <div style="font-weight: 700; font-size: .85rem; color: var(--success); margin-bottom: 8px; letter-spacing: .05em;">TOP STRENGTHS</div>
+            <ul id="rm-strengths" style="margin: 0; padding-left: 20px; font-size: .9rem; line-height: 1.6; color: var(--text);"></ul>
+          </div>
+          
+          <div style="margin-bottom: 20px;">
+            <div style="font-weight: 700; font-size: .85rem; color: var(--danger); margin-bottom: 8px; letter-spacing: .05em;">TOP GAPS</div>
+            <ul id="rm-gaps" style="margin: 0; padding-left: 20px; font-size: .9rem; line-height: 1.6; color: var(--text);"></ul>
+          </div>
+          
+          <div>
+            <div style="font-weight: 700; font-size: .85rem; color: var(--accent); margin-bottom: 8px; letter-spacing: .05em;">PRIORITY ACTIONS</div>
+            <ol id="rm-actions" style="margin: 0; padding-left: 20px; font-size: .9rem; line-height: 1.6; color: var(--text);"></ol>
+          </div>
+        </div>
+        
+        <div style="text-align: right;">
+          <button class="btn btn-secondary" onclick="closeReportModal()">Close Report</button>
+        </div>
+      </div>
+    </div>
   </body>
 </html>

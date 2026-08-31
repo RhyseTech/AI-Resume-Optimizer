@@ -4,9 +4,9 @@ def test_chunk_text_basic():
     text = "A" * 5000
     chunks = _chunk_text(text, max_chars=4000, overlap=500)
     assert len(chunks) == 2
-    assert len(chunks[0]) == 4000
+    assert len(chunks[0][0]) == 4000
     # Next chunk starts at 4000 - 500 = 3500, so it takes from 3500 to 5000 (length 1500)
-    assert len(chunks[1]) == 1500
+    assert len(chunks[1][0]) == 1500
 
 def test_merge_intermediate_results():
     chunk1_result = {
@@ -42,7 +42,7 @@ def test_merge_intermediate_results():
         "skills": ["SQL", "Docker"]
     }
     
-    merged = _merge_intermediate_results([chunk1_result, chunk2_result])
+    merged = _merge_intermediate_results([(chunk1_result, 0, 4000), (chunk2_result, 3500, 7500)])
     
     # Check deduplication and merging of experience
     assert len(merged["experience"]) == 2
@@ -55,7 +55,7 @@ def test_merge_intermediate_results():
     assert software_engineer["bullets"] == ["Wrote code"]
     
     # Check deduplication of skills
-    assert merged["skills"] == ["Python", "SQL", "Docker"]
+    assert [s[0] for s in merged["skills"]] == ["Python", "SQL", "Docker"]
 
 def test_map_to_final_schema():
     merged = {
@@ -68,8 +68,8 @@ def test_map_to_final_schema():
                 "bullets": ["Bullet 1"]
             }
         ],
-        "skills": ["Python"],
-        "summary": "This is a summary",
+        "skills": [("Python", 0, 50)],
+        "summary": [("This is a summary", 0, 50)],
         "contact_info": {"full_name": "John Doe"}
     }
     

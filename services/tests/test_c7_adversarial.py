@@ -80,7 +80,7 @@ def test_do_not_add_blocks_new_proper_noun():
 
 def test_do_not_add_allows_existing_proper_nouns():
     change = {**BASE_CHANGE, "constraint_flags": ["do_not_add"]}
-    post_validate("Used Python microservices", "Built Python microservices", change)
+    post_validate("I used Python microservices", "I built Python microservices", change)
 
 
 # ─── post_validate: do_not_amplify ───────────────────────────────────────────

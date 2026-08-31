@@ -54,7 +54,8 @@
     "qualifications": {"type": "array", "items": {"type": "string"}},
     "preferred_qualifications": {"type": "array", "items": {"type": "string"}},
     "industry": {"type": ["string", "null"]},
-    "keywords": {"type": "array", "items": {"type": "string"}}
+    "keywords": {"type": "array", "items": {"type": "string"}},
+    "detailed_model": {"type": ["object", "null"]}
   },
   "$defs": {
     "source_span": {

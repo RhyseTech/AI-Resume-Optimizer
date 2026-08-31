@@ -1,0 +1,25 @@
+We are looking for a Senior .NET Developer with extensive experience in developing modern enterprise applications using .NET technologies and AWS cloud services. The candidate should possess strong technical leadership capabilities and hands-on cloud development expertise.
+
+Key Responsibilities
+
+Design and implement scalable backend solutions using .NET technologies.
+Build cloud-native applications leveraging AWS services.
+Develop secure APIs and distributed systems.
+Contribute to solution architecture and technical roadmaps.
+Ensure application reliability, security, and performance.
+Participate in code reviews and mentor team members.
+
+Required Skills
+
+Strong expertise in C#, ASP.NET Core, .NET 6/7/8.
+Hands-on experience with AWS Services:
+EC2
+Lambda
+ECS/EKS
+S3
+RDS
+CloudWatch
+Experience building Microservices and REST APIs.
+Strong understanding of SQL and NoSQL databases.
+Experience with Git, CI/CD, and DevOps practices.
+Agile/Scrum delivery experience.

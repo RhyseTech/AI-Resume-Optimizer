@@ -90,29 +90,29 @@ def test_experience_score_logic():
     
     # 1. Exact match
     res_json = {"experience_years": 5}
-    score, msg = _experience_score(res_json, jd_req)
-    assert score == 1.0
+    res = _experience_score(res_json, jd_req)
+    assert res["score"] == 1.0
     
     # 2. Insufficient experience
     res_json = {"experience_years": 3}
-    score, msg = _experience_score(res_json, jd_req)
-    assert score == 0.6
+    res = _experience_score(res_json, jd_req)
+    assert res["score"] == 0.6
     
     # 3. Excess experience
     res_json = {"experience_years": 10}
-    score, msg = _experience_score(res_json, jd_req)
-    assert score == 1.0
+    res = _experience_score(res_json, jd_req)
+    assert res["score"] == 1.0
     
     # 4. Zero experience
     res_json = {"experience_years": 0}
-    score, msg = _experience_score(res_json, jd_req)
-    assert score == 0.0
+    res = _experience_score(res_json, jd_req)
+    assert res["score"] == 0.0
     
     # 13. No JD requirement
-    score, msg = _experience_score({"experience_years": 5}, {})
-    assert score == 1.0
+    res = _experience_score({"experience_years": 5}, {})
+    assert res["score"] == 1.0
     
     # 15. Range JD requirement
-    score, msg = _experience_score({"experience_years": 5}, {"experience_years": "4-6 years"})
+    res = _experience_score({"experience_years": 5}, {"experience_years": "4-6 years"})
     # 4-6 averages to 5
-    assert score == 1.0
+    assert res["score"] == 1.0
