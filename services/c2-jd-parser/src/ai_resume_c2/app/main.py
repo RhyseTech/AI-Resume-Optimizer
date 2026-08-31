@@ -67,8 +67,8 @@ EDUCATION_HINTS = [
 
 SECTION_HEADERS = {
     "responsibilities": re.compile(r"^(responsibilities|what you'll do|what you will do|duties|role responsibilities)[\s:]*$", re.I),
-    "qualifications": re.compile(r"^(qualifications|requirements|qualifications\s*/\s*requirements|what we're looking for|you should have|must have)[\s:]*$", re.I),
-    "preferred": re.compile(r"^(preferred qualifications|preferred skills|good to have|nice to have|bonus)[\s:]*$", re.I),
+    "qualifications": re.compile(r"^(qualifications|requirements|required|what we're looking for|you should have|must have)[\s:]*$", re.I),
+    "preferred": re.compile(r"^(preferred qualifications|preferred skills|preferred|good to have|nice to have|bonus)[\s:]*$", re.I),
     "skills": re.compile(r"^(skills|required skills|technical skills|core skills|competencies)[\s:]*$", re.I),
     "about": re.compile(r"^(about the role|role summary|summary|overview)[\s:]*$", re.I),
 }
@@ -137,7 +137,8 @@ def _rule_extract_basic(raw_text: str) -> dict:
 
     exp_years = None
     # Fix: Schema requires experience_years to be a NUMBER, not a string.
-    m = re.search(r"(\d+)\s*[-to]{0,3}\s*(\d+)?\s*\+?\s*years?", text_lower)
+    # Handles "5+ years", "3 to 5 years", "minimum 5 years"
+    m = re.search(r"(?:minimum|at least)?\s*(\d+)\s*(?:-|to)?\s*(\d+)?\s*\+?\s*years?", text_lower)
     if m:
         try:
             exp_years = float(m.group(1))
@@ -168,7 +169,7 @@ def _rule_extract_basic(raw_text: str) -> dict:
 
 def _rule_extract_sections(raw_text: str) -> dict:
     lines = [ln.rstrip() for ln in raw_text.splitlines()]
-    current = None
+    current = "about"
     buckets = {
         "responsibilities": [],
         "qualifications": [],
@@ -177,12 +178,20 @@ def _rule_extract_sections(raw_text: str) -> dict:
         "about": [],
     }
 
+    # Patterns for inline match (e.g. "Required: Python, SQL")
+    inline_patterns = {
+        "qualifications": re.compile(r"^(?:qualifications|requirements|required|must have)[\s:]+(.+)$", re.I),
+        "preferred": re.compile(r"^(?:preferred|preferred qualifications|good to have|nice to have)[\s:]+(.+)$", re.I),
+        "skills": re.compile(r"^(?:skills|required skills)[\s:]+(.+)$", re.I)
+    }
+
     for line in lines:
         stripped = line.strip()
         if not stripped:
             continue
 
         matched = None
+        # Check full-line header first
         for key, pattern in SECTION_HEADERS.items():
             if pattern.match(stripped):
                 matched = key
@@ -192,32 +201,95 @@ def _rule_extract_sections(raw_text: str) -> dict:
             current = matched
             continue
 
+        # Check inline header
+        inline_matched = False
+        for key, pattern in inline_patterns.items():
+            m = pattern.match(stripped)
+            if m:
+                buckets[key].append(m.group(1).strip())
+                current = key
+                inline_matched = True
+                break
+                
+        if inline_matched:
+            continue
+
         if current:
             buckets[current].append(stripped)
 
     return buckets
 
 
-def _extract_raw_skills(lines: list[str], is_required: bool) -> list[dict]:
+def _extract_raw_skills(lines: list[str], is_required: bool, broad: bool = True) -> list[dict]:
     skills = []
     stop_words = {"bachelor", "master", "degree", "computer", "science", "engineering", 
                   "equivalent", "experience", "minimum", "years", "professional", "software", 
                   "data", "strong", "proficiency", "hands", "on", "must", "know", 
-                  "qualifications", "requirements", "preferred", "knowledge", "ability"}
+                  "qualifications", "requirements", "preferred", "knowledge", "ability",
+                  "this", "that", "there", "these", "those", "hello", "hi", "we", "you", 
+                  "they", "he", "she", "it", "are", "is", "am", "be", "been", "was", "were", 
+                  "will", "would", "shall", "should", "can", "could", "may", "might", "do",
+                  "does", "did", "have", "has", "had", "a", "an", "the", "and", "or", "but",
+                  "if", "for", "with", "about", "against", "between", "into", "through",
+                  "during", "before", "after", "above", "below", "to", "from", "up", "down",
+                  "in", "out", "on", "off", "over", "under", "again", "further", "then",
+                  "once", "here", "there", "when", "where", "why", "how", "all", "any",
+                  "both", "each", "few", "more", "most", "other", "some", "such", "no",
+                  "nor", "not", "only", "own", "same", "so", "than", "too", "very", "can",
+                  "will", "just", "don", "should", "now", "design", "build", "maintain", 
+                  "create", "develop", "work", "mentor", "optimize", "at", "ii", "role", 
+                  "us", "saas", "deep", "expertise", "understanding"}
     
+    # strict_pattern extracts Acronyms, C++, .NET, and Compound terms (CI/CD, Node.js)
+    strict_pattern = r'\b[a-zA-Z0-9]+(?:[\.\-\/][a-zA-Z0-9]+)+\b|C\+\+|C#|\.NET|\b[A-Z]{2,}\b'
+    # broad_pattern adds Capitalized sequences
+    broad_pattern = strict_pattern + r'|\b(?:[A-Z][A-Za-z0-9]+(?:\s+[A-Z][A-Za-z0-9]+)*)\b'
+    
+    pattern = re.compile(broad_pattern if broad else strict_pattern)
+
     for i, line in enumerate(lines):
         clean_line = re.sub(r'^-\s*|^\*\s*', '', line).strip()
         if not clean_line:
             continue
             
-        # Match specific tech patterns first, then capitalized phrases, acronyms
-        terms = re.finditer(r'[a-zA-Z0-9]+\.js\b|C\+\+|C#|\.NET|\b(?:[A-Z][A-Za-z0-9]+(?:\s+[A-Z][A-Za-z0-9]+)*)\b|\b[A-Z]{2,}\b', clean_line)
+        found = []
         
-        for match in terms:
+        # Structural List Context Check
+        if "," in clean_line or ":" in clean_line:
+            list_line = clean_line.split(":", 1)[-1] if ":" in clean_line else clean_line
+            parts = re.split(r',|\band\b', list_line)
+            for part in parts:
+                term = part.strip()
+                term = re.sub(r'[\.\;\)]+$', '', term)
+                term = re.sub(r'^[\-\*]\s*', '', term)
+                term = re.sub(r'^(or|and)\s+', '', term, flags=re.IGNORECASE).strip()
+                if 0 < len(term.split()) <= 3:
+                    if not all(w.lower() in stop_words for w in re.sub(r'[^a-zA-Z]', ' ', term).split()):
+                        if re.search(r'[A-Z]|\.|#|\+', term):
+                            found.append(term)
+                else:
+                    for m in re.finditer(broad_pattern, term):
+                        t = m.group().strip()
+                        if m.start() > 0 and not all(w.lower() in stop_words for w in re.sub(r'[^a-zA-Z]', ' ', t).split()):
+                            found.append(t)
+
+        # Regex fallback
+        for match in pattern.finditer(clean_line):
             term = match.group().strip()
-            words = term.split()
-            if all(w.lower() in stop_words for w in words):
-                continue
+            term = re.sub(r'[\.\;]+$', '', term)
+            
+            # If broad match and it's the very first word in the line, AND the line is long (a sentence), 
+            # it's likely just a capitalized sentence starter (e.g. "Design", "Work").
+            # We skip it UNLESS it's a strict tech pattern (like AWS, CI/CD).
+            if broad and match.start() == 0 and len(clean_line.split()) > 3:
+                if not re.fullmatch(strict_pattern, term):
+                    continue
+                    
+            if not any(term.lower() in t.lower() for t in found):
+                if not all(w.lower() in stop_words for w in re.sub(r'[^a-zA-Z]', ' ', term).split()):
+                    found.append(term)
+                    
+        for term in found:
             if len(term) > 1:
                 import uuid
                 span_id = f"jd-span-{uuid.uuid4().hex[:8]}"
@@ -317,13 +389,13 @@ def _extract_from_groq(raw_text: str) -> dict:
         }
         
         prompt = f"""
-Extract structured fields from this job description.
+Extract structured fields from this job description. Even if the description is very short or concise (e.g., "Required: Python, SQL"), you MUST thoroughly extract all skills and requirements.
 
 Return ONLY valid JSON matching this schema:
 {json.dumps(schema, indent=2)}
 
 Rules:
-- required_skills and preferred_skills must contain only concise skill names.
+- required_skills and preferred_skills must contain only concise skill names. Do NOT leave them empty if skills are mentioned in the text.
 - responsibilities and qualifications must be concise bullet-like strings.
 - experience_years MUST be a number (e.g. 5) representing minimum required years.
 
@@ -375,17 +447,37 @@ def _merge_results(rule_data: dict, nlp_data: dict, llm_data: dict, section_data
                 out.append(s)
         return out
 
+    title = llm_data.get("title") or rule_data.get("title") or "Untitled role"
+
+    def _filter_roles(skills: list[dict], job_title: str) -> list[dict]:
+        filtered = []
+        role_suffixes = ["engineer", "developer", "manager", "scientist", "analyst", "architect"]
+        title_lower = job_title.lower()
+        for s in skills:
+            t = s["text"].lower()
+            # Drop exact title match
+            if t == title_lower:
+                continue
+            # Drop common role phrases (e.g. "Data Engineer")
+            if len(t.split()) > 1 and any(t.endswith(suf) for suf in role_suffixes):
+                continue
+            filtered.append(s)
+        return filtered
+
     required_skills = _dedupe_skills(
         _map_llm_skills(llm_data.get("required_skills") or [], True)
-        + _extract_raw_skills(section_data.get("skills", []), True)
-        + _extract_raw_skills(section_data.get("qualifications", []), True)
+        + _extract_raw_skills(section_data.get("skills", []), True, broad=True)
+        + _extract_raw_skills(section_data.get("qualifications", []), True, broad=True)
+        + _extract_raw_skills(section_data.get("responsibilities", []), True, broad=False)
+        + _extract_raw_skills(section_data.get("about", []), True, broad=False)
     )
+    required_skills = _filter_roles(required_skills, title)
 
     preferred_skills = _dedupe_skills(
         _map_llm_skills(llm_data.get("preferred_skills") or [], False)
-        + _extract_raw_skills(section_data.get("preferred", []), False)
+        + _extract_raw_skills(section_data.get("preferred", []), False, broad=True)
     )
-
+    preferred_skills = _filter_roles(preferred_skills, title)
     responsibilities = _dedupe_keep_order(
         (llm_data.get("responsibilities") or [])
         + section_data.get("responsibilities", [])
@@ -408,7 +500,6 @@ def _merge_results(rule_data: dict, nlp_data: dict, llm_data: dict, section_data
         + [s["text"] for s in preferred_skills]
     )
 
-    title = llm_data.get("title") or rule_data.get("title") or "Untitled role"
     company = llm_data.get("company") or rule_data.get("company")
     location = llm_data.get("location") or rule_data.get("location")
     experience_years = llm_data.get("experience_years") if llm_data.get("experience_years") is not None else rule_data.get("experience_years")

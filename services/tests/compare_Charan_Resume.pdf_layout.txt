@@ -1,0 +1,55 @@
+Charan        Kumar        Viswanatham                             
+                                                                                    
+                +91 6300696068 | Nandyal, India 518166 | viswanathamcharan1828@gmail.com
+                                                                                    
+     Professional Experience                                                        
+     • Senior Applications Engineer                                 June 2025 - Present
+      Oracle                                                         Hyderabad, India
+                                                                                    
+      – DevelopedUIusingRedwood(OracleRedwoodUX)forthe”ManualPriceAdjustment”,”OrderOrchestrationProcess”
+        and ”Manage Hold Definitions” features.                                     
+      – Integrated back-end services with user interface for seamless user experience.
+      – Actively participated in team discussions and provided possible solutions.  
+      – The applications were tested to find unidentified issues before the applications reached the customer.
+                                                                                    
+     • Software Engineer                                         March 2023 - May 2025
+      Info Services                                                  Hyderabad, India
+      – Designed and orchestrated an automated system to extract and upload artifact items to target systems via RESTful
+        APIs, leveraging Spring Boot and microservices.                             
+                                                                                    
+      – Designed and implemented inter-service communication using GCP Pub/Sub, resulting in a 40% increase in system
+        throughput.                                                                 
+      – Led cloud migration from PCF to GCP, improving scalability and reducing operational costs.
+      – Engineered an NLP system for Snowflake-SQL conversion, improving query efficiency by 60% and data accessibility for
+        non-technical users.                                                        
+      – DevelopedadocumentanalysissystemusingLangChainandGCPVectorSearch,improvingtheaccuracyofinformation
+        retrieval by 45%.                                                           
+      – Implemented CI/CD pipelines with Docker and Kubernetes, reducing deployment times by 60%.
+      – Conducted code reviews and mentored junior team members, raising overall code quality standards.
+                                                                                    
+     • Junior Software Engineer                                  May 2022 - March 2023
+      Thoughtworks Technologies                                      Hyderabad, India
+                                                                                    
+      – Developed and implemented microservices architecture, improving system scalability by 40% and reducing deployment
+        time by 50%.                                                                
+      – Led the implementation of test-driven development practices, resulting in the reduction of post-release defects and 25%
+        improvement in code quality.                                                
+      – Developed web pages using React JS, improving the look and feel of a client-facing application.
+      – CreatedRESTfulAPIswithSpringBoottoconnectback-endserviceswithfront-endcomponents,assistinginsmoother
+        data flow for a project.                                                    
+                                                                                    
+     Skills                                                                         
+                                                                                    
+     • Languages & Frameworks: Java, Python, React.js, Spring Boot                  
+     • Cloud & DevOps: AWS, GCP, Docker, Kubernetes, Git                            
+                                                                                    
+     Certifications                                                                 
+                                                                                    
+     • AWS Certified Solutions Architect - Associate [AWS04532544]                  
+     • GCP Associate Cloud Engineer Certification [84bb1906825448c2ba5758fb4c06119b]
+     • GCP Professional Cloud Developer Certification [17fe1169eecb4b54a6a1a612681c39f3]
+                                                                                    
+     Education                                                                      
+                                                                                    
+     • Rajiv Gandhi University of Knowledge Technologies                  May 2022  
+      Bachelor of Technology in Computer Science Engineering         CGPA: 9.1/10.0

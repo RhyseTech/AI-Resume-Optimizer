@@ -138,11 +138,10 @@ def _extract_pdf(content: bytes) -> tuple[str, dict]:
                     layout["multi_column"] = True
 
             if layout["multi_column"] and words:
-                sorted_words = sorted(words, key=lambda w: (round(w["top"] / 10), w["x0"]))
-                page_text = " ".join(w["text"] for w in sorted_words)
+                page_text = page.extract_text(layout=True) or ""
             else:
                 page_text = page.extract_text() or ""
-
+                
             chars = page.chars
             if chars:
                 fonts = {c.get("fontname", "") for c in chars}
@@ -381,13 +380,38 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
     sections = []
     span_counter = 0
     
-    def _create_span(start: int, end: int) -> dict:
+    def _create_span(start: int, end: int, search_texts: list[str] = None) -> dict:
         nonlocal span_counter
         span_id = f"span-{span_counter}"
         span_counter += 1
-        # Extract the exact substring from raw_text corresponding to chunk boundary
-        text = raw_text[start:end] if start < len(raw_text) and end <= len(raw_text) else ""
-        return {"span_id": span_id, "start": start, "end": end, "text": text}
+        
+        if start < 0 or start >= len(raw_text) or end <= start or end > len(raw_text):
+            return {"span_id": span_id, "start": 0, "end": 0, "text": ""}
+            
+        ref_start = start
+        ref_end = end
+        
+        if search_texts:
+            chunk_text = raw_text[start:end]
+            found_start = -1
+            for text in search_texts:
+                if not text: continue
+                idx = chunk_text.find(text)
+                if idx != -1 and (found_start == -1 or idx < found_start):
+                    found_start = idx
+            if found_start != -1:
+                ref_start = start + found_start
+                
+            if len(search_texts) > 1 and search_texts[-1]:
+                idx = chunk_text.rfind(search_texts[-1])
+                if idx != -1:
+                    ref_end = start + idx + len(search_texts[-1])
+                    
+            if ref_end <= ref_start:
+                ref_start, ref_end = start, end 
+                
+        text = raw_text[ref_start:ref_end]
+        return {"span_id": span_id, "start": ref_start, "end": ref_end, "text": text}
         
     if merged.get("experience"):
         entries = []
@@ -398,6 +422,11 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
                 
             start = exp.get("__source_start", 0)
             end = exp.get("__source_end", len(raw_text))
+            
+            search_terms = [exp.get("title") or "", exp.get("organization") or ""]
+            if exp.get("bullets"):
+                search_terms.append(exp.get("bullets")[-1])
+                
             entries.append({
                 "entry_id": f"exp-{i}",
                 "text": text_repr.strip(),
@@ -406,7 +435,7 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
                 "start_date": exp.get("start_date") or "",
                 "end_date": exp.get("end_date") or "",
                 "bullets": exp.get("bullets") or [],
-                "source_span": _create_span(start, end)
+                "source_span": _create_span(start, end, search_terms)
             })
         sections.append({"type": "experience", "entries": entries})
 
@@ -416,7 +445,7 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
             entries.append({
                 "entry_id": f"edu-{i}",
                 "text": str(text_repr),
-                "source_span": _create_span(start, end)
+                "source_span": _create_span(start, end, [str(text_repr)])
             })
         sections.append({"type": "education", "entries": entries})
         
@@ -426,7 +455,7 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
             entries.append({
                 "entry_id": f"proj-{i}",
                 "text": str(text_repr),
-                "source_span": _create_span(start, end)
+                "source_span": _create_span(start, end, [str(text_repr)])
             })
         sections.append({"type": "projects", "entries": entries})
 
@@ -436,7 +465,7 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
             entries.append({
                 "entry_id": f"cert-{i}",
                 "text": str(text_repr),
-                "source_span": _create_span(start, end)
+                "source_span": _create_span(start, end, [str(text_repr)])
             })
         sections.append({"type": "certifications", "entries": entries})
         
@@ -457,7 +486,7 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
         entries = [{
             "entry_id": "summary-0",
             "text": summ_text,
-            "source_span": _create_span(start, end)
+            "source_span": _create_span(start, end, [summ_text[:50]])
         }]
         sections.append({"type": "summary", "entries": entries})
 
@@ -466,7 +495,7 @@ def _map_to_final_schema(merged: dict, raw_text: str) -> tuple[list[dict], float
         skills_inventory.append({
             "name": skill,
             "source_section": "skills",
-            "source_span": _create_span(start, end)
+            "source_span": _create_span(start, end, [skill])
         })
         
     contact_info = merged.get("contact_info") or {}
@@ -553,6 +582,7 @@ Schema:
 {json.dumps(intermediate_schema)}
 
 IMPORTANT INSTRUCTIONS:
+- Extract ALL experience entries. Do not omit any jobs, no matter how many there are.
 - Identify actual employment entries.
 - Preserve the employer/organization and title.
 - Extract start/end dates when present. Represent current employment according to existing text (e.g. 'Present').
@@ -566,13 +596,34 @@ Resume Chunk {i+1}/{len(chunks)}:
             success = False
             for attempt in range(2): # Max 2 attempts per chunk
                 try:
-                    response = client.chat.completions.create(
-                        messages=[{"role": "user", "content": prompt}],
-                        model=model_name,
-                        response_format={"type": "json_object"},
-                        temperature=0.0
-                    )
-                    results.append((response.choices[0].message.content, c_start, c_end))
+                    kwargs = {
+                        "messages": [{"role": "user", "content": prompt}],
+                        "model": model_name,
+                        "temperature": 0.0
+                    }
+                    if attempt == 0:
+                        kwargs["response_format"] = {"type": "json_object"}
+                    else:
+                        prompt += "\nOutput ONLY valid JSON. Do not include markdown blocks or any preamble."
+                        kwargs["messages"] = [{"role": "user", "content": prompt}]
+                        
+                    response = client.chat.completions.create(**kwargs)
+                    content = response.choices[0].message.content
+                    
+                    if attempt == 1:
+                        import re
+                        match = re.search(r'```json(.*?)```', content, re.DOTALL)
+                        if match:
+                            content = match.group(1).strip()
+                        else:
+                            start_idx = content.find('{')
+                            end_idx = content.rfind('}')
+                            if start_idx != -1 and end_idx != -1:
+                                content = content[start_idx:end_idx+1]
+                                
+                    # Attempt to parse to validate it's JSON
+                    json.loads(content)
+                    results.append((content, c_start, c_end))
                     success = True
                     break
                 except Exception as e:

@@ -1,0 +1,61 @@
+praneevelidandla@gmail.com Praneeth Kumar
++91 7893382953
+Bengaluru, India 560045 Velidandla
+Skills
+ P2P
+ RISK
+Summary
+ SIM
+ NRT and UAT testing
+Coupa Analyst with 2+ years of experience in software quality assurance and
+ Coupa Configurations
+system support. Proven expertise in NRT and UAT (User Acceptance Testing)
+ SAP S4/HANA
+designing test scenarios, executing test cases, identifying defects, and validating
+ Client and team collaboration
+system behaviour against business requirements to ensure high-quality releases.
+Skilled in CRA with hands-on experience resolving Coupa to CRA supplier and
+Education And Training user synchronization issues, troubleshooting program-related defects, and
+supporting translations for CRA programs. Known for analytical problem-solving,
+03/2023 attention to detail, and the ability to collaborate effectively with cross-functional
+Bachelor of Technology: teams to drive successful testing outcomes and seamless system integrations.
+Electrical Engineering
+Madanapalle Institute Of
+Experience
+Technology And Science
+Madanapalle
+Cognizant Technology Solutions - Coupa Consultant
+Banglore, India
+04/2020
+12/2023 - Current
+Diploma:
+Electrical Engineering  Conducted NRT testing for release activities and supported Coupa release
+processes.
+Loyola Polytechnic (YSRR)
+Pulivendula  Hands-on experience with on all type of configurations which includes Custom
+fields, Callouts, Forms, Process Automators.
+04/2017
+ Created Chart of accounts, approval chains as part of invoicing implementation
+High School:
+and supported in UAT testings.
+SSC
+Sri.G. Venkatappa Memorial  Managed requisitions, purchase orders, invoices, and credit notes, ensuring
+High School timely and accurate processing.
+Pulivendula  Customized purchase order layouts to meet specific customer requirements,
+improving user experience, and satisfaction.
+ Hands-on experience with ServiceNow, efficiently handling incidents and service
+Languages requests related to Coupa.
+ Supported customers on Coupa core to risk supplier sync issues, ensuring
+Telugu: First Language
+smooth integration and functionality.
+English: C1  Addressed issues related to programs and added translations in Coupa Risk
+Assess, enhancing system usability and customer satisfaction.
+Advanced (C1)
+Hindi: C1
+Certifications
+Advanced (C1)
+ Core Implementation Specialist
+ RISK Assess
+ Coupa Basics
+ SIM
+.#HRJ#1f40489d-8ae9-4dcd-a3be-54859c816305#
